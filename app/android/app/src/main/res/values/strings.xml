@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="service_channel">সংযোগ চালু রাখা</string>
+    <string name="service_running">CampusP2P চালু আছে</string>
+    <string name="service_stop">বন্ধ করো</string>
+</resources>

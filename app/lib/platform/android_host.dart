@@ -1,0 +1,78 @@
+import 'dart:io';
+
+import 'package:campus_p2p/core/api.dart';
+import 'package:flutter/services.dart';
+
+/// The Android side of the app: Wi-Fi binding, the foreground service and
+/// system dialogs. Create one instance, on Android only.
+class AndroidHost {
+  AndroidHost() {
+    _channel.setMethodCallHandler(_onCall);
+  }
+
+  static const _channel = MethodChannel('campusp2p/host');
+
+  /// The Wi-Fi network, its address or its gateway changed or disappeared.
+  void Function()? onNetworkChanged;
+
+  /// The user pressed stop in the notification. The service is already
+  /// stopping, so Android may suspend the process within seconds.
+  void Function()? onStopRequested;
+
+  Future<void> _onCall(MethodCall call) async {
+    switch (call.method) {
+      case 'networkChanged':
+        onNetworkChanged?.call();
+      case 'stopRequested':
+        onStopRequested?.call();
+      default:
+        throw MissingPluginException();
+    }
+  }
+
+  /// Null without a Wi-Fi network that has an IPv4 address and gateway.
+  Future<NetworkInfo?> networkInfo() async {
+    final raw = await _channel.invokeMethod<Object?>('networkInfo');
+    if (raw is! Map) return null;
+    final address = _ipv4(raw['address']);
+    final gateway = _ipv4(raw['gateway']);
+    if (address == null || gateway == null) return null;
+    return NetworkInfo(localAddress: address, gateway: gateway);
+  }
+
+  /// Also remembers the choice for the next boot. False when Android refused
+  /// to start the service now.
+  Future<bool> startService() => _ask('startService');
+
+  /// Also keeps the service off after the next boot.
+  Future<void> stopService() => _channel.invokeMethod<void>('stopService');
+
+  Future<bool> isIgnoringBattery() => _ask('isIgnoringBattery');
+
+  /// True when the system dialog opened, not when the user agreed; read
+  /// [isIgnoringBattery] when the app resumes.
+  Future<bool> requestIgnoreBattery() => _ask('requestIgnoreBattery');
+
+  /// True when notifications are allowed after the user's decision.
+  Future<bool> requestNotifications() => _ask('requestNotifications');
+
+  /// Blocks screenshots and the preview in the recent apps list.
+  Future<void> setSecureScreen(bool secure) =>
+      _channel.invokeMethod<void>('setSecureScreen', secure);
+
+  Future<bool> _ask(String method) async =>
+      await _channel.invokeMethod<bool>(method) ?? false;
+
+  static InternetAddress? _ipv4(Object? value) {
+    if (value is! String) return null;
+    final address = InternetAddress.tryParse(value);
+    if (address == null ||
+        address.type != InternetAddressType.IPv4 ||
+        address.address != value ||
+        address.isLoopback) {
+      return null;
+    }
+    final first = address.rawAddress[0];
+    return first == 0 || first >= 224 ? null : address;
+  }
+}
