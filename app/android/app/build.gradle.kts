@@ -1,8 +1,14 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// The signing key stays outside the repository; `fl` says where. Without it a
+// release build is unsigned and cannot be installed by mistake.
+val keyFile = System.getenv("CAMPUSP2P_KEYS")?.let { File(it, "key.properties") }?.takeIf { it.exists() }
 
 android {
     namespace = "app.campusp2p.campus_p2p"
@@ -16,7 +22,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "app.campusp2p.campus_p2p"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -30,11 +35,19 @@ android {
         versionName = flutter.versionName
     }
 
+    if (keyFile != null) {
+        val key = Properties().apply { keyFile.inputStream().use(::load) }
+        signingConfigs.create("release") {
+            storeFile = keyFile.resolveSibling(key.getProperty("storeFile"))
+            storePassword = key.getProperty("password")
+            keyAlias = key.getProperty("keyAlias")
+            keyPassword = key.getProperty("password")
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 }

@@ -1,4 +1,7 @@
 #!/bin/sh
 # Runs the installed Flutter 3.50.3. The default overlay in ~/.cache holds an
 # older SDK, so this project uses a separate one and leaves that untouched.
+# The signing key is in keys/ of the main checkout, never in git.
+repo=$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir) || exit 1
+export CAMPUSP2P_KEYS="$(dirname "$repo")/keys"
 XDG_CACHE_HOME="$HOME/.cache/campusp2p" exec /usr/bin/flutter "$@"
