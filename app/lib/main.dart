@@ -1,121 +1,116 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import 'app/app_core.dart';
+import 'app/notifier.dart';
+import 'features/home_page.dart';
+import 'features/pairing_dialogs.dart';
+import 'platform/android_host.dart';
+import 'platform/desktop_network.dart';
+import 'platform/secure_secret_store.dart';
+
+final _navigator = GlobalKey<NavigatorState>();
 
 void main() {
-  runApp(const MyApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const CampusApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class CampusApp extends StatelessWidget {
+  const CampusApp({super.key});
 
-  // This widget is the root of your application.
   @override
   Widget build(BuildContext context) {
+    ThemeData theme(Brightness b) => ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff0a7a3c), brightness: b),
+        );
     return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
-      ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      title: 'CampusP2P',
+      debugShowCheckedModeBanner: false,
+      navigatorKey: _navigator,
+      theme: theme(Brightness.light),
+      darkTheme: theme(Brightness.dark),
+      home: const _Boot(),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
+class _Boot extends StatefulWidget {
+  const _Boot();
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<_Boot> createState() => _BootState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+class _BootState extends State<_Boot> {
+  AppCore? _core;
+  AndroidHost? _host;
+  String? _error;
 
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_boot());
+  }
+
+  Future<void> _boot() async {
+    setState(() => _error = null);
+    try {
+      // A second profile lets one laptop run two copies while developing.
+      final profile = kDebugMode ? Platform.environment['CAMPUSP2P_PROFILE'] ?? '' : '';
+      final base = await getApplicationSupportDirectory();
+      final host = _host ??= Platform.isAndroid ? AndroidHost() : null;
+      final core = await AppCore.boot(
+        directory: Directory(p.join(base.path, 'data$profile')),
+        secrets: SecureSecretStore(prefix: profile),
+        networkInfo: host != null ? host.networkInfo : linuxNetworkInfo,
+      );
+      host?.onNetworkChanged = core.networkChanged;
+      host?.onStopRequested = () => unawaited(core.shutdown().whenComplete(() => exit(0)));
+      await Notifier.attach(core, _navigator);
+      listenForPairingRequests(core, _navigator);
+      if (mounted) setState(() => _core = core);
+    } catch (e) {
+      if (mounted) setState(() => _error = _explain(e));
+    }
+  }
+
+  /// Fixed texts only: exception details could contain paths or addresses.
+  String _explain(Object e) {
+    if (e is FileSystemException) return 'অ্যাপটা আগে থেকেই চালু আছে, অথবা ডেটা ফোল্ডার খোলা যাচ্ছে না।';
+    final code = '$e';
+    if (code.contains('secure-storage')) {
+      return 'গোপন key রাখার নিরাপদ জায়গা পাওয়া যায়নি। লিনাক্সে keyring চালু ও আনলক আছে কি না দেখো। '
+          'নিরাপত্তার জন্য key অন্য কোথাও খোলা অবস্থায় রাখা হয় না।';
+    }
+    if (code.contains('secrets-') || code.contains('wrong-key')) {
+      return 'জমা রাখা ডেটা এই ডিভাইসের key দিয়ে খোলা যাচ্ছে না। কিছু মোছা হয়নি।';
+    }
+    return 'অ্যাপ চালু করা যায়নি।';
   }
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
+    final core = _core;
+    if (core != null) return HomePage(core: core, host: _host);
     return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
       body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: _error == null
+              ? const CircularProgressIndicator()
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.lock_outline, size: 48),
+                  const SizedBox(height: 16),
+                  Text(_error!, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton(onPressed: _boot, child: const Text('আবার চেষ্টা')),
+                ]),
         ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
       ),
     );
   }

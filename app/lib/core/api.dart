@@ -41,7 +41,10 @@ class NotVerifiedException implements Exception {
 class Endpoint {
   Endpoint(this.host, this.port) {
     final a = InternetAddress.tryParse(host);
-    if (a == null || a.type != InternetAddressType.IPv4 || a.address != host) {
+    // Compare with the parsed bytes: dart:io ignores text after a NUL.
+    if (a == null ||
+        a.type != InternetAddressType.IPv4 ||
+        a.rawAddress.join('.') != host) {
       throw const ProtocolException('endpoint-host');
     }
     final b = a.rawAddress;
