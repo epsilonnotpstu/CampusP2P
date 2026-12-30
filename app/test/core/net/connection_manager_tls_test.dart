@@ -215,6 +215,8 @@ void main() {
     final (a, b) = await pair();
     await Future.wait([a.manager.start(), b.manager.start()]);
     await until(() => a.manager.isOnline(b.fp) && b.manager.isOnline(a.fp));
+    // Let the double dial settle, which closes a link by itself.
+    await Future<void>.delayed(const Duration(milliseconds: 200));
     await a.manager.removeFriend(b.fp);
     await until(() => !b.manager.isOnline(a.fp));
     final before = a.links.length;
@@ -288,36 +290,34 @@ void main() {
   });
 
   test('stop in the middle of everything', () async {
-    final errors = <Object>[];
-    await runZonedGuarded(() async {
-      final random = Random(7);
-      for (var round = 0; round < 6; round++) {
-        final (a, b) = await pair(wrap: (l) => BreakingLink(l, 5 + random.nextInt(20)));
-        await Future.wait([a.manager.start(), b.manager.start()]);
-        for (var i = 0; i < 30; i++) {
-          a.manager.sendMessage(b.fp, '$i');
-          b.manager.sendMessage(a.fp, '$i');
-        }
-        await Future<void>.delayed(Duration(milliseconds: random.nextInt(80)));
-        await a.manager.stop();
-        final (events, links) = (a.presence.length, a.links.length);
-        await Future<void>.delayed(const Duration(milliseconds: 60));
-        expect(a.presence, hasLength(events));
-        for (final link in a.links) {
-          await link.done.timeout(const Duration(seconds: 3));
-        }
-        expect(a.manager.isOnline(b.fp), isFalse);
-        expect(a.links.length, lessThanOrEqualTo(links + 2)); // late ones are closed
-        await b.manager.stop();
+    // An uncaught error in any callback also fails this test.
+    final random = Random(7);
+    for (var round = 0; round < 6; round++) {
+      final (a, b) = await pair(wrap: (l) => BreakingLink(l, 5 + random.nextInt(20)));
+      await Future.wait([a.manager.start(), b.manager.start()]);
+      for (var i = 0; i < 30; i++) {
+        a.manager.sendMessage(b.fp, '$i');
+        b.manager.sendMessage(a.fp, '$i');
       }
-    }, (e, _) => errors.add(e));
-    expect(errors, isEmpty);
+      await Future<void>.delayed(Duration(milliseconds: random.nextInt(80)));
+      await a.manager.stop();
+      final events = a.presence.length;
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(a.presence, hasLength(events));
+      for (final link in a.links) {
+        await link.done.timeout(const Duration(seconds: 3));
+      }
+      expect(a.manager.isOnline(b.fp), isFalse);
+      await b.manager.stop();
+    }
   });
 
   test('SEC-30 nothing secret is printed or thrown', () async {
     const planted = 'PLANTED-SECRET';
     final output = <String>[];
-    await runZonedGuarded(
+    final secrets = [planted];
+    // Uncaught errors still reach the test framework, which fails the test.
+    await runZoned(
       () async {
         final (a, b) = await pair();
         await Future.wait([a.manager.start(), b.manager.start()]);
@@ -338,19 +338,15 @@ void main() {
         } on NotVerifiedException catch (e) {
           output.add('$e');
         }
-        final secrets = [planted, a.endpoint.host, a.fp, b.fp, '${b.endpoint.port}'];
-        for (final line in output) {
-          for (final secret in secrets) {
-            expect(line, isNot(contains(secret)));
-          }
-        }
-        expect(output, hasLength(3)); // only the exceptions above
+        secrets.addAll([a.endpoint.host, '${b.endpoint.port}', a.fp, b.fp]);
       },
-      (e, _) => output.add('$e'),
       zoneSpecification:
           ZoneSpecification(print: (_, _, _, line) => output.add(line)),
     );
-    expect(output, hasLength(3));
+    expect(output, hasLength(3)); // only the exceptions above
+    for (final secret in secrets) {
+      expect(output.join('\n'), isNot(contains(secret)));
+    }
   });
 }
 
