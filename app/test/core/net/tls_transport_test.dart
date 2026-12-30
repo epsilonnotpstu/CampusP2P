@@ -33,6 +33,16 @@ class Peer {
       endpoint = Endpoint('127.0.0.1', await transport.listen(address: loopback));
 }
 
+/// The kernel's number of the socket that listens on [port] of this machine.
+String? listeningSocket(int port) {
+  final local = ':${port.toRadixString(16).toUpperCase().padLeft(4, '0')}';
+  for (final line in File('/proc/net/tcp').readAsLinesSync().skip(1)) {
+    final f = line.trim().split(RegExp(r'\s+'));
+    if (f[1].endsWith(local) && f[3] == '0A') return f[9];
+  }
+  return null;
+}
+
 Future<void> until(bool Function() test, [int seconds = 3]) async {
   final clock = Stopwatch()..start();
   while (!test()) {
@@ -283,6 +293,30 @@ void main() {
     await until(() => quick.pairingLinks.isNotEmpty);
     quick.pairingLinks.single.frames.listen((_) {}, onError: (Object _) {});
     await link.done.timeout(const Duration(seconds: 2));
+  });
+
+  test('listening again takes a new socket on the same port and keeps the links', () async {
+    final before = await friend.transport.dial(server.endpoint, certDer: server.id.certDer);
+    await until(() => server.friendLinks.isNotEmpty);
+    final old = listeningSocket(server.endpoint.port);
+    // Twice, as when Wi-Fi goes and comes back at once.
+    await Future.wait([server.transport.relisten(), server.transport.relisten()]);
+    expect(listeningSocket(server.endpoint.port), isNot(old));
+
+    final after = await friend.transport.dial(server.endpoint, certDer: server.id.certDer);
+    after.frames.listen((_) {}, onError: (Object _) {});
+    await until(() => server.friendLinks.length == 2);
+    final got = server.friendLinks.first.frames.first;
+    before.send(const PingFrame());
+    expect(await got, isA<PingFrame>());
+  });
+
+  test('listening again waits for its port and stops when closed', () async {
+    final port = server.endpoint.port;
+    final again = server.transport.relisten();
+    await server.transport.close();
+    await again.then((_) {}, onError: (Object _) {});
+    expect(listeningSocket(port), isNull);
   });
 
   test('SEC-19 a pairing peer cannot send more than 4 KB', () async {

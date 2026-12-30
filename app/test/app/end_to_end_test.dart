@@ -8,6 +8,8 @@ import 'package:campus_p2p/core/api.dart';
 import 'package:campus_p2p/core/identity/safety_number.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../core/net/tls_transport_test.dart' show listeningSocket;
+
 class MemorySecrets implements SecretStore {
   final values = <String, String>{};
   @override
@@ -123,6 +125,21 @@ void main() {
       'both are online',
     );
   }
+
+  test('after a change of Wi-Fi the port is opened anew and friends get in', () async {
+    await pair();
+    final port = a.core.listenPort, old = listeningSocket(port);
+    expect(old, isNotNull);
+    a.core.networkChanged();
+    await until(() => ![null, old].contains(listeningSocket(port)), 'a new socket listens');
+    // Only b can dial: a does not know where b is.
+    a.core.store.setEndpoints(b.core.self, [Endpoint('127.0.0.1', 1)]);
+    a.wire.cutAll();
+    b.wire.cutAll();
+    await until(() => !b.core.connections.isOnline(a.core.self), 'the link is gone');
+    b.core.resumed();
+    await until(() => b.core.connections.isOnline(a.core.self), 'b came in through the new socket');
+  });
 
   test('pair, verify, chat; an eavesdropper reads nothing; restarts lose nothing', () async {
     await pair();

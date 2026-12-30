@@ -31,6 +31,7 @@ class TlsTransport implements SecureTransport {
   final _random = Random();
   (List<Uint8List>, SecurityContext)? _serverContext;
   RawServerSocket? _server;
+  Future<void> _relistening = Future.value();
   bool _closed = false;
 
   @override
@@ -65,7 +66,34 @@ class TlsTransport implements SecureTransport {
   @override
   Future<int> listen({InternetAddress? address, int port = 0}) async {
     if (_closed || _server != null) throw StateError('already listening or closed');
-    final server = await RawServerSocket.bind(address ?? InternetAddress.anyIPv4, port);
+    return _open(address ?? InternetAddress.anyIPv4, port);
+  }
+
+  /// Opens the listening socket again on the same port. On Android a socket
+  /// belongs to the network it was opened on: after a change of Wi-Fi the old one
+  /// still gets connections, but its answers are lost. Links are not affected.
+  Future<void> relisten() => _relistening = _relistening.then((_) async {
+        final old = _server;
+        if (old == null) return;
+        final address = old.address, port = old.port;
+        await old.close();
+        while (!_closed) {
+          try {
+            await _open(address, port);
+            return;
+          } on SocketException {
+            // Friends know this port, so wait for it instead of taking another.
+            await Future<void>.delayed(const Duration(seconds: 1));
+          }
+        }
+      });
+
+  Future<int> _open(InternetAddress address, int port) async {
+    final server = await RawServerSocket.bind(address, port);
+    if (_closed) {
+      await server.close();
+      throw StateError('closed');
+    }
     _server = server;
     server.listen(
       (raw) => unawaited(_serve(raw)),

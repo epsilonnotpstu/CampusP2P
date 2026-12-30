@@ -179,12 +179,16 @@ class AppCore extends ChangeNotifier {
 
   Future<NetworkInfo?> networkInfo() => _networkInfo();
 
-  void networkChanged() => unawaited(mapper.refresh());
+  void networkChanged() {
+    unawaited(_transport.relisten().catchError((Object _) {})); // only fails when closing
+    connections.probeLinks();
+    unawaited(mapper.refresh());
+  }
 
   /// The app came back to the front or the phone woke up. Timers stood still
   /// meanwhile: the router may have dropped our port, and friends may be back.
   void resumed() {
-    networkChanged();
+    unawaited(mapper.refresh());
     connections
       ..probeLinks()
       ..setOwnEndpoints(ownEndpoints);
