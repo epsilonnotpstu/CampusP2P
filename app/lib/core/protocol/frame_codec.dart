@@ -21,8 +21,8 @@ final _unsafeInName = RegExp(
   unicode: true,
 );
 
-/// At least one character that is drawn.
-final _visible = RegExp(r'[^\s\p{Default_Ignorable_Code_Point}]', unicode: true);
+/// At least one character that is drawn. U+2800 is the empty Braille pattern.
+final _visible = RegExp(r'[^\s\u2800\p{Default_Ignorable_Code_Point}]', unicode: true);
 
 /// The wire form of [frame]. Throws [ProtocolException] for a frame that a peer
 /// would have to reject.

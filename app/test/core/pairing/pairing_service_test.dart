@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:campus_p2p/core/api.dart';
+import 'package:campus_p2p/core/elapsed.dart';
 import 'package:campus_p2p/core/identity/cert_builder.dart';
 import 'package:campus_p2p/core/identity/fingerprint.dart';
 import 'package:campus_p2p/core/net/tls_transport.dart';
@@ -197,7 +198,26 @@ void main() {
   }
 
   group('pairing', () {
-    test('both sides save each other', () async {
+    test('SEC-10 the invite clock counts sleep and ignores a clock set back', () {
+    var monotonic = Duration.zero;
+    var wall = DateTime(2026);
+    final now = elapsedWithSleep(monotonic: () => monotonic, wall: () => wall);
+    void pass(Duration awake, Duration onTheWall) {
+      monotonic += awake;
+      wall = wall.add(onTheWall);
+    }
+
+    pass(const Duration(minutes: 1), const Duration(minutes: 1));
+    expect(now(), const Duration(minutes: 1));
+    pass(const Duration(seconds: 1), const Duration(minutes: 40)); // asleep
+    expect(now(), const Duration(minutes: 41));
+    pass(const Duration(minutes: 2), const Duration(days: -400)); // set back
+    expect(now(), const Duration(minutes: 43));
+    pass(const Duration(minutes: 3), const Duration(minutes: 3));
+    expect(now(), const Duration(minutes: 46));
+  });
+
+  test('both sides save each other', () async {
       inviter.onRequest = (r) => r.approve();
       final friend = await joiner.pairing.join(inviter.invite());
 
@@ -217,6 +237,7 @@ void main() {
       inviter.onRequest = (r) => r.approve();
       for (var i = 0; i < 25; i++) {
         await joiner.pairing.join(inviter.invite());
+        inviter.store.removeFriend(joiner.fingerprint);
       }
       expect(inviter.promotions, List.filled(25, true));
     });
@@ -278,7 +299,7 @@ void main() {
       expect(inTime.frames.single, isA<PairPendingFrame>());
     });
 
-    test('SEC-10 the wall clock is never read', () {
+    test('SEC-10 pairing never reads the wall clock itself', () {
       final source = File('lib/core/pairing/pairing_service.dart').readAsStringSync();
       expect(source, isNot(contains('DateTime')));
     });
@@ -336,30 +357,19 @@ void main() {
       expect(answers, {base64.encode(encodeFrame(const PairRefusedFrame(PairRefusal.invalid)))});
     });
 
-    test('20 wrong secrets cancel the live invite, 19 do not', () async {
+    test('wrong secrets do not cancel the live invite', () async {
       final cert = DeviceCert.generate().certDer;
-      Future<void> guess(int times) async {
-        for (var i = 0; i < times; i++) {
-          final raw = await knock(inviter)
-            ..ask(wrongSecret(i), cert);
-          await until(() => raw.refusedInvalid);
-        }
+      final secret = secretOf(inviter.invite());
+      for (var i = 0; i < 25; i++) {
+        final raw = await knock(inviter)
+          ..ask(wrongSecret(i), cert);
+        await until(() => raw.refusedInvalid);
       }
-
-      var secret = secretOf(inviter.invite());
-      await guess(19);
       final ok = await knock(inviter)
         ..ask(secret, cert);
       await until(() => ok.frames.isNotEmpty);
       expect(ok.frames.single, isA<PairPendingFrame>());
       inviter.requests.single.decline();
-
-      secret = secretOf(inviter.invite());
-      await guess(20);
-      final blocked = await knock(inviter)
-        ..ask(secret, cert);
-      await until(() => blocked.refusedInvalid);
-      expect(inviter.requests, hasLength(1));
     });
 
     test('one connection gets one guess', () async {
@@ -583,7 +593,7 @@ void main() {
       await joiner.pairing.join(inviter.invite());
       final friend = inviter.store.friends().single;
       expect((friend.name, friend.verified), ('Old', true));
-      expect(friend.endpoints, joiner.ownEndpoints);
+      expect(friend.endpoints, isEmpty); // new ones only arrive on their own link
     });
 
     test('SEC-14 same name, new key: a separate unverified contact', () async {

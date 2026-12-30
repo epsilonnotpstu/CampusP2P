@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import '../api.dart';
+import '../elapsed.dart';
 import '../identity/cert_builder.dart';
 import '../identity/fingerprint.dart';
 import '../protocol/invite_codec.dart';
@@ -32,12 +33,14 @@ class DefaultPairingService implements PairingService {
         _ownCert = identity.certDer,
         _approvalTimeout = approvalTimeout,
         _answerTimeout = approvalTimeout + answerGrace,
-        _now = monotonic ?? _stopwatch(),
+        _now = monotonic ?? elapsedWithSleep(),
         _random = random ?? Random.secure() {
     transport.pairingLinks.listen(_serve);
+    _store.changes.listen((fingerprint) {
+      // Removing a friend also withdraws an approval they have not used yet.
+      if (_store.friend(fingerprint) == null) _provisional.remove(fingerprint);
+    });
   }
-
-  static const _maxWrongSecrets = 20;
 
   final SecureTransport _transport;
   final Store _store;
@@ -55,11 +58,6 @@ class DefaultPairingService implements PairingService {
   final _provisional = <Fingerprint, _Provisional>{};
   _LiveInvite? _invite;
   _Request? _pending;
-
-  static Duration Function() _stopwatch() {
-    final watch = Stopwatch()..start();
-    return () => watch.elapsed;
-  }
 
   // ------------------------------------------------------------- inviter
 
@@ -131,11 +129,9 @@ class DefaultPairingService implements PairingService {
   bool _consumeInvite(Uint8List secret) {
     final hash = sha256.convert(secret).bytes;
     final invite = _invite;
-    if (invite == null) return false;
-    if (!sameBytes(hash, invite.secretHash)) {
-      if (++invite.wrongSecrets >= _maxWrongSecrets) _invite = null;
-      return false;
-    }
+    // Wrong guesses change nothing: 128 bits cannot be guessed, and a limit
+    // would let any stranger cancel every invite.
+    if (invite == null || !sameBytes(hash, invite.secretHash)) return false;
     _invite = null;
     return _now() < invite.deadline;
   }
@@ -181,8 +177,12 @@ class DefaultPairingService implements PairingService {
   @override
   bool promote(Uint8List certDer) {
     if (!provisionalCerts.any((c) => sameBytes(c, certDer))) return false;
-    final frame = _provisional.remove(fingerprintOf(certDer))!.frame;
+    final fingerprint = fingerprintOf(certDer);
+    final frame = _provisional.remove(fingerprint)!.frame;
     try {
+      // The frame came from whoever had the code, who need not own the
+      // certificate. A friend tells us new endpoints on the link itself.
+      if (_store.friend(fingerprint) != null) return false;
       _store.addContact(
         certDer: frame.certDer,
         name: frame.name,
@@ -293,7 +293,6 @@ class _LiveInvite {
   _LiveInvite(this.secretHash, this.deadline);
   final List<int> secretHash;
   final Duration deadline;
-  int wrongSecrets = 0;
 }
 
 class _Provisional {

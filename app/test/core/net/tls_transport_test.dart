@@ -155,6 +155,22 @@ void main() {
     await link.close();
   });
 
+  test('SEC-06 no code can use the public roots or skip our own TLS setup', () {
+    final forbidden = RegExp(r'SecurityContext\((?!withTrustedRoots: false\))|defaultContext|'
+        r'withTrustedRoots: true|HttpClient|SecureSocket\.(connect|secure)\(|HttpOverrides');
+    var contexts = 0;
+    for (final f in Directory('lib').listSync(recursive: true).whereType<File>()) {
+      final code = f.readAsStringSync();
+      contexts += 'SecurityContext(withTrustedRoots: false)'.allMatches(code).length;
+      for (final m in forbidden.allMatches(code)) {
+        // Our transport passes its own context to the raw socket.
+        final own = f.path.endsWith('net/tls_transport.dart') && m[0]!.startsWith('SecureSocket');
+        expect(own, isTrue, reason: '${f.path}: ${m[0]}');
+      }
+    }
+    expect(contexts, greaterThanOrEqualTo(2));
+  });
+
   test('SEC-07 validity covers any plausible clock', () {
     final text = String.fromCharCodes(server.id.certDer);
     expect(text, contains('700101000000Z'));

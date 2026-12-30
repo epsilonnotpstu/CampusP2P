@@ -10,6 +10,9 @@ XmlElement _load(String path) =>
 
 String? _attr(XmlElement e, String name) => e.getAttribute('android:$name');
 
+/// Taken out of what the plugins' own manifests add.
+bool _isRemoved(XmlElement e) => e.getAttribute('tools:node') == 'remove';
+
 /// Every backup domain, including device-protected storage.
 const _domains = {
   'root',
@@ -42,7 +45,19 @@ void main() {
   });
 
   group('SEC-26', () {
-    test('backup is off and both rule files are referenced', () {
+    test('the scanner library cannot report to Google', () {
+    final removed = {
+      for (final e in application.childElements)
+        if (_isRemoved(e)) _attr(e, 'name')!.split('.').last,
+    };
+    expect(removed, {
+      'TransportBackendDiscovery',
+      'JobInfoSchedulerService',
+      'AlarmManagerSchedulerBroadcastReceiver',
+    });
+  });
+
+  test('backup is off and both rule files are referenced', () {
       expect(_attr(application, 'allowBackup'), 'false');
       expect(_attr(application, 'fullBackupContent'), '@xml/backup_rules');
       expect(
@@ -72,7 +87,7 @@ void main() {
           'service',
           'receiver',
           'provider',
-        }.contains(e.name.local),
+        }.contains(e.name.local) && !_isRemoved(e),
       );
       for (final c in components) {
         expect(_attr(c, 'exported'), isNotNull, reason: _attr(c, 'name'));
@@ -117,7 +132,7 @@ void main() {
   });
 
   test('the service declares its special use', () {
-    final service = application.findElements('service').single;
+    final service = application.findElements('service').singleWhere((e) => !_isRemoved(e));
     expect(_attr(service, 'foregroundServiceType'), 'specialUse');
     expect(
       _attr(service.findElements('property').single, 'name'),

@@ -37,12 +37,13 @@ class VerifyPage extends StatelessWidget {
           for (var row = 0; row < 4; row++)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  for (final g in groups.skip(row * 3).take(3))
-                    Text(g, style: text.headlineSmall?.copyWith(fontFamily: 'monospace')),
-                ],
+              // Shrinks rather than cutting off digits when the user has large text.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  groups.skip(row * 3).take(3).join('  '),
+                  style: text.headlineSmall?.copyWith(fontFamily: 'monospace'),
+                ),
               ),
             ),
           const SizedBox(height: 32),

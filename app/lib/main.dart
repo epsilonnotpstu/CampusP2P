@@ -56,12 +56,19 @@ class _Boot extends StatefulWidget {
 class _BootState extends State<_Boot> {
   AppCore? _core;
   AndroidHost? _host;
+  AppLifecycleListener? _resume;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     unawaited(_boot());
+  }
+
+  @override
+  void dispose() {
+    _resume?.dispose();
+    super.dispose();
   }
 
   Future<void> _boot() async {
@@ -80,6 +87,7 @@ class _BootState extends State<_Boot> {
       host?.onStopRequested = () => unawaited(core.shutdown().whenComplete(() => exit(0)));
       await Notifier.attach(core, _navigator);
       listenForPairingRequests(core, _navigator);
+      _resume = AppLifecycleListener(onResume: core.resumed);
       if (mounted) setState(() => _core = core);
     } catch (e) {
       if (mounted) setState(() => _error = _explain(e));

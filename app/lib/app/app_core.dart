@@ -11,6 +11,7 @@ import '../core/net/connection_manager.dart';
 import '../core/net/tls_transport.dart';
 import '../core/net/upnp_port_mapper.dart';
 import '../core/pairing/pairing_service.dart';
+import '../core/protocol/frame_codec.dart' show isValidName;
 import '../core/store/encrypted_store.dart';
 import '../core/store/identity_loader.dart';
 import 'language.dart';
@@ -134,7 +135,9 @@ class AppCore extends ChangeNotifier {
 
   String? get ownName => store.setting(_nameKey);
   set ownName(String? value) {
-    store.setSetting(_nameKey, value!);
+    // With a name the other side refuses, no pairing would ever succeed.
+    if (!isValidName(value!)) throw ArgumentError('name');
+    store.setSetting(_nameKey, value);
     notifyListeners();
   }
 
@@ -171,6 +174,13 @@ class AppCore extends ChangeNotifier {
   Future<NetworkInfo?> networkInfo() => _networkInfo();
 
   void networkChanged() => unawaited(mapper.refresh());
+
+  /// The app came back to the front or the phone woke up. Timers stood still
+  /// meanwhile: the router may have dropped our port, and friends may be back.
+  void resumed() {
+    networkChanged();
+    connections.setOwnEndpoints(ownEndpoints);
+  }
 
   Future<void> shutdown() => _closing ??= () async {
         for (final s in _subs) {

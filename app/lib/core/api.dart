@@ -316,7 +316,7 @@ abstract interface class PairingService {
   List<Uint8List> get provisionalCerts;
 
   /// Called when a mutually authenticated link from [certDer] arrives. If it is
-  /// provisional, saves it as an unverified contact and returns true.
+  /// provisional and not a contact yet, saves it unverified and returns true.
   bool promote(Uint8List certDer);
 
   /// Runs the joiner's side and returns the saved unverified contact.
