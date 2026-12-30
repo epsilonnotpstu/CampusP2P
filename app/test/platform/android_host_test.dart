@@ -101,11 +101,13 @@ void main() {
     final events = <String>[];
     AndroidHost()
       ..onNetworkChanged = (() => events.add('network'))
+      ..onWake = (() => events.add('wake'))
       ..onStopRequested = (() => events.add('stop'));
     await fromAndroid('networkChanged');
     await fromAndroid('somethingElse');
+    await fromAndroid('wake');
     await fromAndroid('stopRequested');
-    expect(events, ['network', 'stop']);
+    expect(events, ['network', 'wake', 'stop']);
   });
 
   test('events without a callback are ignored', () async {

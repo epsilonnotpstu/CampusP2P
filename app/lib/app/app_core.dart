@@ -169,7 +169,7 @@ class AppCore extends ChangeNotifier {
 
   /// False means only people on the same router can use an invite.
   bool get reachableFromOutside =>
-      mapper.state.external != null || manualEndpoint != null;
+      mapper.state.status == PortMapStatus.mapped || manualEndpoint != null;
 
   Future<NetworkInfo?> networkInfo() => _networkInfo();
 

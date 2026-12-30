@@ -78,6 +78,8 @@ class _BootState extends State<_Boot> {
       final profile = kDebugMode ? Platform.environment['CAMPUSP2P_PROFILE'] ?? '' : '';
       final base = await getApplicationSupportDirectory();
       final host = _host ??= Platform.isAndroid ? AndroidHost() : null;
+      var stopped = false;
+      host?.onStopRequested = () => stopped = true; // honoured when boot is done
       final core = await AppCore.boot(
         directory: Directory(p.join(base.path, 'data$profile')),
         secrets: SecureSecretStore(prefix: profile),
@@ -85,6 +87,8 @@ class _BootState extends State<_Boot> {
       );
       host?.onNetworkChanged = core.networkChanged;
       host?.onStopRequested = () => unawaited(core.shutdown().whenComplete(() => exit(0)));
+      host?.onWake = core.resumed;
+      if (stopped) host?.onStopRequested?.call();
       await Notifier.attach(core, _navigator);
       listenForPairingRequests(core, _navigator);
       _resume = AppLifecycleListener(onResume: core.resumed);

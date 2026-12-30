@@ -16,8 +16,9 @@ abstract final class Limits {
   static const maxNameChars = 64; // code points; a Bangla letter often takes two
   static const maxEndpoints = 4;
   static const maxCertBytes = 1024;
-  static const preAuthTotal = 16;
-  static const preAuthPerAddress = 3;
+  // Everybody behind one router shares an address, so the second is not small.
+  static const preAuthTotal = 128;
+  static const preAuthPerAddress = 64;
   static const preAuthTimeout = Duration(seconds: 10);
   static const qrInviteTtl = Duration(minutes: 5);
   static const linkInviteTtl = Duration(minutes: 30);
@@ -341,7 +342,8 @@ class PortMapState {
   const PortMapState(this.status, {this.external, this.local});
   final PortMapStatus status;
 
-  /// Address friends in other halls can dial. Only set when mapped.
+  /// Address friends in other halls can dial. After a failed renewal it stays
+  /// until the router's lease ends, because the port is still open.
   final Endpoint? external;
 
   /// Address friends on the same router can dial.

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import '../api.dart';
+import '../elapsed.dart';
 import 'upnp_client.dart';
 
 /// Keeps one TCP port open on the home router through UPnP.
@@ -14,13 +15,15 @@ class UpnpPortMapper implements PortMapper {
     InternetAddress? ssdpTarget,
     this._ssdpPort = 1900,
     Random? random,
+    Duration Function()? clock,
     this._searchTime = const Duration(seconds: 3),
     this._exchangeTime = const Duration(seconds: 5),
     this._renewAfter = const Duration(seconds: _leaseSeconds ~/ 2),
     this._retryMin = const Duration(seconds: 30),
     this._retryMax = const Duration(minutes: 10),
   })  : _ssdpTarget = ssdpTarget ?? InternetAddress('239.255.255.250'),
-        _random = random ?? Random.secure();
+        _givenRandom = random,
+        _now = clock ?? elapsedWithSleep();
 
   static const _leaseSeconds = 3600;
   static const _maxPortTries = 8;
@@ -30,7 +33,13 @@ class UpnpPortMapper implements PortMapper {
   final NetworkInfoProvider _networkInfo;
   final InternetAddress _ssdpTarget;
   final int _ssdpPort;
-  final Random _random;
+  final Random? _givenRandom;
+  final Duration Function() _now;
+
+  /// Seeded with our own port, so that every start of the app tries the same
+  /// external ports in the same order. Friends know the last one, and those
+  /// without a mapping of their own cannot be told about a new one.
+  late Random _random;
   final Duration _searchTime;
   final Duration _exchangeTime;
   final Duration _renewAfter;
@@ -51,8 +60,15 @@ class UpnpPortMapper implements PortMapper {
   UpnpClient? _client; // the one [stop] may abort
   UpnpService? _service; // null: discover first
   NetworkInfo? _network;
-  late int _externalPort = _pickPort();
+  int? _chosenPort;
+  int get _externalPort => _chosenPort!;
   _Placed? _placed;
+  int? _seed;
+
+  /// The last address that worked, and when the router's lease on it ends.
+  Endpoint? _external;
+  Duration _leaseEnd = Duration.zero;
+  Endpoint? get _stillOpen => _now() < _leaseEnd ? _external : null;
 
   @override
   PortMapState get state => _state;
@@ -62,6 +78,11 @@ class UpnpPortMapper implements PortMapper {
   /// Completes after the first attempt, whatever its result.
   @override
   Future<void> start(int localPort) {
+    if (_chosenPort == null || localPort != _seed) {
+      _seed = localPort;
+      _random = _givenRandom ?? Random(localPort);
+      _chosenPort = _pickPort();
+    }
     _localPort = localPort;
     return _requestAttempt();
   }
@@ -108,10 +129,13 @@ class UpnpPortMapper implements PortMapper {
     final placed = _placed;
     final moved = !_sameNetwork(_network, network) ||
         (placed != null && placed.localPort != localPort);
-    if (moved) _service = null;
+    if (moved) {
+      _service = null;
+      _external = null;
+    }
     _network = network;
     if (moved || _state.status != PortMapStatus.mapped) {
-      _emit(PortMapState(PortMapStatus.searching, local: local));
+      _emit(PortMapState(PortMapStatus.searching, external: _stillOpen, local: local));
     }
     if (moved && placed != null) {
       // The old address no longer works as a source on the same router.
@@ -123,12 +147,15 @@ class UpnpPortMapper implements PortMapper {
     try {
       final (service, address) = await _findRouter(client);
       _service = service;
+      final asked = _now();
       await _map(client, service, localPort);
+      _external = Endpoint(address, _externalPort);
+      _leaseEnd = asked + const Duration(seconds: _leaseSeconds);
       if (epoch != _epoch) return;
       _failures = 0;
       _emit(PortMapState(
         PortMapStatus.mapped,
-        external: Endpoint(address, _externalPort),
+        external: _external,
         local: local,
       ));
       _timer = Timer(_renewAfter, () => _enqueue(() => _attempt(epoch)));
@@ -136,7 +163,7 @@ class UpnpPortMapper implements PortMapper {
       if (epoch != _epoch) return;
       _service = null;
       final status = e is UpnpRefused ? PortMapStatus.refused : PortMapStatus.noUpnp;
-      _emit(PortMapState(status, local: local));
+      _emit(PortMapState(status, external: _stillOpen, local: local));
       _retryLater(epoch);
     }
   }
@@ -179,7 +206,7 @@ class UpnpPortMapper implements PortMapper {
       final target = _Placed(client.network, service, _externalPort, localPort);
       final existing = await _entry(client, target);
       if (existing != null && !target.owns(existing)) {
-        _externalPort = _pickPort();
+        _chosenPort = _pickPort();
         continue;
       }
       // Remembered before asking: if the answer is lost, the mapping may exist.
@@ -196,13 +223,13 @@ class UpnpPortMapper implements PortMapper {
         );
       } on UpnpRefused catch (e) {
         if (e.errorCode != 718) rethrow;
-        _externalPort = _pickPort();
+        _chosenPort = _pickPort();
         continue;
       }
       final added = await _entry(client, target);
       if (added == null || !target.owns(added)) throw const UpnpRefused('not-ours');
-      if (added.lease == 0) {
-        // The router ignored the lease; the port would stay open forever.
+      if ((added.lease ?? 0) <= 0) {
+        // No lease that we can confirm; the port might stay open forever.
         await _removePlaced(client);
         throw const UpnpRefused('permanent');
       }
@@ -215,6 +242,7 @@ class UpnpPortMapper implements PortMapper {
   Future<void> _removePlaced(UpnpClient client) async {
     final placed = _placed;
     if (placed == null) return;
+    _external = null;
     try {
       final entry = await _entry(client, placed);
       if (entry != null && placed.owns(entry)) {

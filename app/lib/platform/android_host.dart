@@ -15,6 +15,10 @@ class AndroidHost {
   /// The Wi-Fi network, its address or its gateway changed or disappeared.
   void Function()? onNetworkChanged;
 
+  /// The service woke the phone, which happens a few times an hour. The phone
+  /// sleeps again after some seconds.
+  void Function()? onWake;
+
   /// The user pressed stop in the notification. The service is already
   /// stopping, so Android may suspend the process within seconds.
   void Function()? onStopRequested;
@@ -23,6 +27,8 @@ class AndroidHost {
     switch (call.method) {
       case 'networkChanged':
         onNetworkChanged?.call();
+      case 'wake':
+        onWake?.call();
       case 'stopRequested':
         onStopRequested?.call();
       default:

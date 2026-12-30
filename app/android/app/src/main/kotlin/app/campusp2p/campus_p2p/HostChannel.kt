@@ -44,6 +44,8 @@ class HostChannel(
         finishNotificationRequest()
     }
 
+    fun wake() = channel.invokeMethod("wake", null)
+
     fun stopRequested() = channel.invokeMethod("stopRequested", null)
 
     fun finishNotificationRequest() {

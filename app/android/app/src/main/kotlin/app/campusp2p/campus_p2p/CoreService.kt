@@ -1,5 +1,6 @@
 package app.campusp2p.campus_p2p
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -13,6 +14,8 @@ import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
 import java.util.Locale
 
 /** Keeps the process, and with it the Dart isolate, alive without an activity. */
@@ -44,11 +47,38 @@ class CoreService : Service() {
             shutDown()
             return START_NOT_STICKY
         }
-        app.ensureHost()
+        if (intent?.action == ACTION_WAKE) {
+            // The phone would sleep again before the router has answered.
+            getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "campusp2p:wake")
+                .acquire(WAKE_MILLIS)
+            app.ensureHost().wake()
+        } else {
+            app.ensureHost()
+        }
+        scheduleWake()
         return START_STICKY
     }
 
+    /**
+     * Dart timers stand still while the phone sleeps, but the router closes our
+     * port after an hour without renewal.
+     */
+    private fun scheduleWake() {
+        val at = SystemClock.elapsedRealtime() + AlarmManager.INTERVAL_FIFTEEN_MINUTES
+        getSystemService(AlarmManager::class.java)
+            .setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, command(ACTION_WAKE))
+    }
+
+    private fun command(action: String): PendingIntent = PendingIntent.getService(
+        this,
+        0,
+        Intent(this, CoreService::class.java).setAction(action),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
     private fun shutDown() {
+        getSystemService(AlarmManager::class.java).cancel(command(ACTION_WAKE))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -104,12 +134,6 @@ class CoreService : Service() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val stop = PendingIntent.getService(
-            this,
-            0,
-            Intent(this, CoreService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
         return builder
             .setSmallIcon(R.drawable.ic_service)
             .setContentTitle(texts.getString(R.string.service_running))
@@ -119,7 +143,7 @@ class CoreService : Service() {
                 Notification.Action.Builder(
                     Icon.createWithResource(this, R.drawable.ic_service),
                     texts.getString(R.string.service_stop),
-                    stop,
+                    command(ACTION_STOP),
                 ).build(),
             )
             .build()
@@ -127,6 +151,8 @@ class CoreService : Service() {
 
     companion object {
         private const val ACTION_STOP = "app.campusp2p.campus_p2p.STOP"
+        private const val ACTION_WAKE = "app.campusp2p.campus_p2p.WAKE"
+        private const val WAKE_MILLIS = 15_000L
         private const val CHANNEL_ID = "service"
         private const val NOTIFICATION_ID = 0x4350
         private const val KEY_ENABLED = "service_enabled"

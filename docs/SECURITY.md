@@ -35,7 +35,7 @@ Until a user confirms that the 60-digit safety numbers match, that contact is **
 | SEC-15 | Removing a friend is immediate | Live session closes; new session fails |
 | SEC-16 | The sender is the TLS identity | A sender field in a frame is rejected |
 | SEC-17 | Replayed message IDs are ignored | Same ID twice: one message, acknowledged twice |
-| SEC-18 | Pre-auth limits: 16 total, 3 per address, 10 s, 4 KB, with slots reserved so friends still get in | 100 silent sockets: a friend still connects |
+| SEC-18 | Pre-auth limits: 128 total, 64 per address, 10 s, 4 KB; a newcomer evicts a random waiting connection, so friends still get in | 100 silent sockets, or 100 new ones a second: a friend still connects |
 | SEC-19 | Length checked before allocation; 64 KB frames, 16 KB text | 4 GB prefix: closed, no allocation |
 | SEC-20 | Parser survives garbage | Fuzzing never throws anything but the protocol error |
 | SEC-21 | (calls) Media fingerprint enforced | Altered fingerprint: no media |

@@ -126,6 +126,7 @@ void main() {
         'POST_NOTIFICATIONS',
         'RECEIVE_BOOT_COMPLETED',
         'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+        'WAKE_LOCK',
         'CAMERA',
       },
     );

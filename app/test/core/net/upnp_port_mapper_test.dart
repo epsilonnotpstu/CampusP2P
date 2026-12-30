@@ -183,8 +183,10 @@ void main() {
     Duration renew = const Duration(minutes: 30),
     Duration retry = const Duration(minutes: 5),
     NetworkInfoProvider? provider,
+    Duration Function()? clock,
   }) {
     final mapper = UpnpPortMapper(
+      clock: clock,
       networkInfo: provider ?? () async => network,
       ssdpTarget: target ?? gateway,
       ssdpPort: igd.udp.port,
@@ -623,10 +625,35 @@ void main() {
       await mapper.start(appPort);
       igd.fault = (_, _) => 501;
       await waitFor(() => mapper.state.status == PortMapStatus.refused);
-      expect(mapper.state.external, isNull);
       igd.fault = null;
       await waitFor(() => mapper.state.status == PortMapStatus.mapped);
       expect(mapper.state.external, Endpoint('10.20.30.40', 30001));
+    });
+
+    test('after failed renewals the address stays until the lease ends', () async {
+      var now = Duration.zero;
+      final mapper = build(clock: () => now);
+      await mapper.start(appPort);
+      final external = mapper.state.external;
+      igd.fault = (_, _) => 501;
+      now = const Duration(minutes: 59);
+      await mapper.refresh();
+      expect(mapper.state.status, PortMapStatus.refused);
+      expect(mapper.state.external, external);
+      now = const Duration(minutes: 60);
+      await mapper.refresh();
+      expect(mapper.state.external, isNull);
+    });
+
+    test('on another router the old address is dropped at once', () async {
+      final mapper = build();
+      await mapper.start(appPort);
+      expect(mapper.state.external, isNotNull);
+      igd.fault = (_, _) => 501;
+      network = NetworkInfo(localAddress: InternetAddress('127.0.0.77'), gateway: gateway);
+      await mapper.refresh();
+      expect(mapper.state.status, PortMapStatus.refused);
+      expect(mapper.state.external, isNull);
     });
 
     test('retries slow down up to the maximum', () async {

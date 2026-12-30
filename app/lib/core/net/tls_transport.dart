@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../api.dart';
@@ -25,7 +26,10 @@ class TlsTransport implements SecureTransport {
   final _friendLinks = StreamController<FriendLink>();
   final _pairingLinks = StreamController<Link>();
   final _links = <_TlsLink>{};
-  final _waiting = <_Guard>[]; // oldest first
+  final _waiting = <_Guard>[];
+  final _dialling = <_Guard>{};
+  final _random = Random();
+  (List<Uint8List>, SecurityContext)? _serverContext;
   RawServerSocket? _server;
   bool _closed = false;
 
@@ -46,6 +50,16 @@ class TlsTransport implements SecureTransport {
       c.setTrustedCertificatesBytes(DeviceCert.certToPem(der).codeUnits);
     }
     return c;
+  }
+
+  /// Loading certificates takes time and any stranger can make us do it, so the
+  /// context is kept until the list changes.
+  SecurityContext _contextFor(List<Uint8List> trusted) {
+    final kept = _serverContext;
+    if (kept != null && _sameCerts(kept.$1, trusted)) return kept.$2;
+    final context = _context(trust: trusted);
+    _serverContext = (trusted, context);
+    return context;
   }
 
   @override
@@ -74,7 +88,7 @@ class TlsTransport implements SecureTransport {
       final trusted = _trustedCerts();
       final tls = await guard.race(RawSecureSocket.secureServer(
         raw,
-        _context(trust: trusted),
+        _contextFor(trusted),
         requestClientCertificate: true,
       ));
       final der = tls.peerCertificate?.der;
@@ -112,21 +126,24 @@ class TlsTransport implements SecureTransport {
     _links.add(link);
   }
 
-  /// Newcomers push out the oldest waiting connection instead of being refused.
-  /// A friend finishes the handshake in well under a second, so silent sockets
-  /// cannot keep friends out. Many users share one address behind campus NAT,
-  /// so the per-address limit works the same way.
+  /// A newcomer pushes out a random waiting connection instead of being refused.
+  /// Whoever opens many sockets mostly hits their own, while a friend needs well
+  /// under a second. Pushing out the oldest would let a steady stream of sockets
+  /// hit every friend whose handshake takes a few round trips.
   _Guard _admit(RawSocket raw) {
     final address = raw.remoteAddress.address;
     final sameAddress = _waiting.where((g) => g.address == address).toList();
-    if (sameAddress.length >= Limits.preAuthPerAddress) {
-      sameAddress.first.abort();
-      _waiting.remove(sameAddress.first);
-    }
-    if (_waiting.length >= Limits.preAuthTotal) _waiting.removeAt(0).abort();
+    if (sameAddress.length >= Limits.preAuthPerAddress) _evictOneOf(sameAddress);
+    if (_waiting.length >= Limits.preAuthTotal) _evictOneOf(_waiting);
     final guard = _Guard(raw, address, _preAuthTimeout);
     _waiting.add(guard);
     return guard;
+  }
+
+  void _evictOneOf(List<_Guard> guards) {
+    final victim = guards[_random.nextInt(guards.length)];
+    _waiting.remove(victim);
+    victim.abort();
   }
 
   void _release(_Guard guard) {
@@ -174,7 +191,9 @@ class TlsTransport implements SecureTransport {
       timeout: _preAuthTimeout,
     );
     final guard = _Guard(raw, '', _preAuthTimeout);
+    _dialling.add(guard);
     try {
+      if (_closed) throw StateError('closed');
       final tls = await guard.race(RawSecureSocket.secure(
         raw,
         context: context,
@@ -189,6 +208,7 @@ class TlsTransport implements SecureTransport {
       rethrow;
     } finally {
       guard.release();
+      _dialling.remove(guard);
     }
   }
 
@@ -196,7 +216,7 @@ class TlsTransport implements SecureTransport {
   Future<void> close() async {
     _closed = true;
     await _server?.close();
-    for (final g in _waiting.toList()) {
+    for (final g in [..._waiting, ..._dialling]) {
       g.abort();
     }
     _waiting.clear();
@@ -204,6 +224,14 @@ class TlsTransport implements SecureTransport {
     unawaited(_friendLinks.close());
     unawaited(_pairingLinks.close());
   }
+}
+
+bool _sameCerts(List<Uint8List> a, List<Uint8List> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!sameBytes(a[i], b[i])) return false;
+  }
+  return true;
 }
 
 void _discard(RawSocket raw) {
