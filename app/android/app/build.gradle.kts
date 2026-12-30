@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "app.campusp2p.campus_p2p"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37 // androidx.core 1.19 needs it; targetSdk stays at Flutter's default
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
