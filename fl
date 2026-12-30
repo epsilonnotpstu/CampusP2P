@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs the installed Flutter 3.50.3. The default overlay in ~/.cache holds an
+# older SDK, so this project uses a separate one and leaves that untouched.
+XDG_CACHE_HOME="$HOME/.cache/campusp2p" exec /usr/bin/flutter "$@"

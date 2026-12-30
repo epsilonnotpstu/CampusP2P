@@ -1,0 +1,388 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:io';
+import 'dart:typed_data';
+
+import '../api.dart';
+import '../identity/cert_builder.dart';
+import '../identity/fingerprint.dart';
+import '../protocol/frame_codec.dart';
+
+/// Mutual TLS 1.3 with pinned self-signed certificates.
+///
+/// Uses raw sockets on purpose: `SecureSocket.secureServer` detaches the plain
+/// socket, so a silent peer could not be disconnected when its time runs out.
+class TlsTransport implements SecureTransport {
+  TlsTransport({
+    required DeviceCert identity,
+    required List<Uint8List> Function() trustedCerts,
+    Duration preAuthTimeout = Limits.preAuthTimeout,
+  })  : _identity = identity,
+        _trustedCerts = trustedCerts,
+        _preAuthTimeout = preAuthTimeout;
+
+  final DeviceCert _identity;
+  final List<Uint8List> Function() _trustedCerts;
+  final Duration _preAuthTimeout;
+  final _friendLinks = StreamController<FriendLink>();
+  final _pairingLinks = StreamController<Link>();
+  final _links = <_TlsLink>{};
+  final _waiting = <_Guard>[]; // oldest first
+  RawServerSocket? _server;
+  bool _closed = false;
+
+  @override
+  Stream<FriendLink> get friendLinks => _friendLinks.stream;
+  @override
+  Stream<Link> get pairingLinks => _pairingLinks.stream;
+
+  SecurityContext _context({bool present = true, List<Uint8List> trust = const []}) {
+    final c = SecurityContext(withTrustedRoots: false)
+      ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_3;
+    if (present) {
+      c
+        ..useCertificateChainBytes(_identity.certPem.codeUnits)
+        ..usePrivateKeyBytes(_identity.keyPem.codeUnits);
+    }
+    for (final der in trust) {
+      c.setTrustedCertificatesBytes(DeviceCert.certToPem(der).codeUnits);
+    }
+    return c;
+  }
+
+  @override
+  Future<int> listen({InternetAddress? address, int port = 0}) async {
+    if (_closed || _server != null) throw StateError('already listening or closed');
+    final server = await RawServerSocket.bind(address ?? InternetAddress.anyIPv4, port);
+    _server = server;
+    server.listen(
+      (raw) => unawaited(_serve(raw)),
+      // A failed accept must not end the listener.
+      onError: (Object _) {},
+      cancelOnError: false,
+    );
+    return server.port;
+  }
+
+  Future<void> _serve(RawSocket raw) async {
+    final _Guard guard;
+    try {
+      guard = _admit(raw);
+    } catch (_) {
+      _discard(raw);
+      return;
+    }
+    try {
+      final trusted = _trustedCerts();
+      final tls = await guard.race(RawSecureSocket.secureServer(
+        raw,
+        _context(trust: trusted),
+        requestClientCertificate: true,
+      ));
+      final der = tls.peerCertificate?.der;
+      if (der == null) {
+        final link = _TlsLink(tls, raw, Limits.maxPairingFrameBytes, _links.remove);
+        _track(link);
+        // The guard keeps running until the first valid frame arrives, so a
+        // silent stranger is still disconnected and can still be evicted.
+        link.onFirstFrame = () => _release(guard);
+        unawaited(link.done.then((_) => _release(guard)));
+        _pairingLinks.add(link);
+        return;
+      }
+      // TLS also accepts certificates signed BY a friend; only exact bytes count.
+      // Re-read the list: the friend may have been removed during the handshake.
+      if (!_trustedCerts().any((t) => sameBytes(t, der))) {
+        throw const ProtocolException('untrusted');
+      }
+      _release(guard);
+      final link = _TlsLink(tls, raw, Limits.maxFrameBytes, _links.remove,
+          peerCertDer: Uint8List.fromList(der), outbound: false);
+      _track(link);
+      _friendLinks.add(link);
+    } catch (_) {
+      _release(guard);
+      _discard(raw);
+    }
+  }
+
+  void _track(_TlsLink link) {
+    if (_closed) {
+      unawaited(link.close());
+      throw StateError('closed');
+    }
+    _links.add(link);
+  }
+
+  /// Newcomers push out the oldest waiting connection instead of being refused.
+  /// A friend finishes the handshake in well under a second, so silent sockets
+  /// cannot keep friends out. Many users share one address behind campus NAT,
+  /// so the per-address limit works the same way.
+  _Guard _admit(RawSocket raw) {
+    final address = raw.remoteAddress.address;
+    final sameAddress = _waiting.where((g) => g.address == address).toList();
+    if (sameAddress.length >= Limits.preAuthPerAddress) {
+      sameAddress.first.abort();
+      _waiting.remove(sameAddress.first);
+    }
+    if (_waiting.length >= Limits.preAuthTotal) _waiting.removeAt(0).abort();
+    final guard = _Guard(raw, address, _preAuthTimeout);
+    _waiting.add(guard);
+    return guard;
+  }
+
+  void _release(_Guard guard) {
+    guard.release();
+    _waiting.remove(guard);
+  }
+
+  @override
+  Future<FriendLink> dial(Endpoint endpoint, {required Uint8List certDer}) async {
+    final (tls, raw, der) = await _connect(
+      endpoint,
+      _context(),
+      (der) => sameBytes(der, certDer),
+    );
+    final link = _TlsLink(tls, raw, Limits.maxFrameBytes, _links.remove,
+        peerCertDer: der, outbound: true);
+    _track(link);
+    return link;
+  }
+
+  @override
+  Future<(Link, Uint8List)> dialPairing(
+    Endpoint endpoint, {
+    required Fingerprint fingerprint,
+  }) async {
+    final (tls, raw, der) = await _connect(
+      endpoint,
+      _context(present: false),
+      (der) => sameBytes(fingerprintOf(der).codeUnits, fingerprint.codeUnits),
+    );
+    final link = _TlsLink(tls, raw, Limits.maxPairingFrameBytes, _links.remove);
+    _track(link);
+    return (link as Link, der);
+  }
+
+  Future<(RawSecureSocket, RawSocket, Uint8List)> _connect(
+    Endpoint endpoint,
+    SecurityContext context,
+    bool Function(Uint8List der) accept,
+  ) async {
+    if (_closed) throw StateError('closed');
+    final raw = await RawSocket.connect(
+      InternetAddress(endpoint.host),
+      endpoint.port,
+      timeout: _preAuthTimeout,
+    );
+    final guard = _Guard(raw, '', _preAuthTimeout);
+    try {
+      final tls = await guard.race(RawSecureSocket.secure(
+        raw,
+        context: context,
+        onBadCertificate: (c) => accept(c.der),
+      ));
+      // The callback only runs when normal validation fails, so check again.
+      final der = tls.peerCertificate?.der;
+      if (der == null || !accept(der)) throw const ProtocolException('pin');
+      return (tls, raw, Uint8List.fromList(der));
+    } catch (_) {
+      _discard(raw);
+      rethrow;
+    } finally {
+      guard.release();
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    _closed = true;
+    await _server?.close();
+    for (final g in _waiting.toList()) {
+      g.abort();
+    }
+    _waiting.clear();
+    await Future.wait([for (final l in _links.toList()) l.close()]);
+    unawaited(_friendLinks.close());
+    unawaited(_pairingLinks.close());
+  }
+}
+
+void _discard(RawSocket raw) {
+  // Closing an already closed socket is fine; its errors have no reader.
+  unawaited(raw.close().then<void>((_) {}, onError: (Object _) {}));
+}
+
+/// Closes a socket whose peer has not proved itself in time.
+class _Guard {
+  _Guard(this._raw, this.address, Duration limit) {
+    _timer = Timer(limit, abort);
+  }
+  final RawSocket _raw;
+  final String address;
+  final _aborted = Completer<Never>();
+  late final Timer _timer;
+
+  Future<T> race<T>(Future<T> work) {
+    // The loser's late error must not become an unhandled exception.
+    unawaited(work.then<void>((_) {}, onError: (Object _) {}));
+    return Future.any([work, _aborted.future]);
+  }
+
+  void abort() {
+    release();
+    _discard(_raw);
+    if (!_aborted.isCompleted) {
+      _aborted.future.ignore();
+      _aborted.completeError(const ProtocolException('pre-auth-limit'));
+    }
+  }
+
+  void release() => _timer.cancel();
+}
+
+class _TlsLink implements FriendLink {
+  _TlsLink(
+    this._tls,
+    this._raw,
+    int maxFrameBytes,
+    this._onClosed, {
+    Uint8List? peerCertDer,
+    this.outbound = false,
+  })  : _peerCertDer = peerCertDer,
+        _decoder = FrameDecoder(maxFrameBytes: maxFrameBytes),
+        _maxFrameBytes = maxFrameBytes {
+    _frames = StreamController<Frame>(
+      onListen: _start,
+      onPause: () => _tls.readEventsEnabled = false,
+      onResume: () {
+        if (!_done.isCompleted) _tls.readEventsEnabled = true;
+      },
+      onCancel: close,
+    );
+    _tls.readEventsEnabled = false;
+    _tls.writeEventsEnabled = false;
+  }
+
+  static const _maxQueuedBytes = 1024 * 1024;
+
+  final RawSecureSocket _tls;
+  final RawSocket _raw;
+  final void Function(_TlsLink) _onClosed;
+  final Uint8List? _peerCertDer;
+  final FrameDecoder _decoder;
+  final int _maxFrameBytes;
+  final _done = Completer<void>();
+  final _outbox = Queue<Uint8List>();
+  int _outboxBytes = 0;
+  int _sentOfFirst = 0;
+  bool _closing = false;
+  late final StreamController<Frame> _frames;
+  void Function()? onFirstFrame;
+
+  @override
+  final bool outbound;
+  @override
+  Uint8List get peerCertDer => _peerCertDer!;
+  @override
+  late final Fingerprint peer = fingerprintOf(_peerCertDer!);
+  @override
+  Stream<Frame> get frames => _frames.stream;
+  @override
+  Future<void> get done => _done.future;
+
+  void _start() {
+    _tls.listen(
+      (event) {
+        switch (event) {
+          case RawSocketEvent.read:
+            _read();
+          case RawSocketEvent.write:
+            _flush();
+          case RawSocketEvent.readClosed:
+          case RawSocketEvent.closed:
+            _finish();
+        }
+      },
+      onError: (Object _) => _finish(),
+      onDone: _finish,
+      cancelOnError: true,
+    );
+    _tls.readEventsEnabled = true;
+    _flush();
+  }
+
+  void _read() {
+    try {
+      final data = _tls.read();
+      if (data == null || _closing) return;
+      for (final frame in _decoder.add(data)) {
+        onFirstFrame?.call();
+        onFirstFrame = null;
+        _frames.add(frame);
+      }
+    } on ProtocolException catch (e) {
+      _frames.addError(e);
+      _finish();
+    } catch (_) {
+      _finish();
+    }
+  }
+
+  @override
+  void send(Frame frame) {
+    if (_closing || _done.isCompleted) return;
+    final bytes = encodeFrame(frame);
+    if (bytes.length > _maxFrameBytes + 4) throw const ProtocolException('frame-size');
+    _outbox.add(bytes);
+    _outboxBytes += bytes.length;
+    if (_outboxBytes > _maxQueuedBytes) {
+      _finish(); // the peer stopped reading
+      return;
+    }
+    _flush();
+  }
+
+  void _flush() {
+    if (_done.isCompleted) return;
+    try {
+      while (_outbox.isNotEmpty) {
+        final first = _outbox.first;
+        final n = _tls.write(first, _sentOfFirst);
+        _sentOfFirst += n;
+        if (_sentOfFirst < first.length) {
+          _tls.writeEventsEnabled = true;
+          return;
+        }
+        _outbox.removeFirst();
+        _outboxBytes -= first.length;
+        _sentOfFirst = 0;
+      }
+      if (_closing) _finish();
+    } catch (_) {
+      _finish();
+    }
+  }
+
+  /// Sends what is queued, then closes; a peer that stops reading is cut off.
+  @override
+  Future<void> close() async {
+    if (_done.isCompleted) return;
+    _closing = true;
+    _flush();
+    if (!_done.isCompleted) Timer(const Duration(seconds: 1), _finish);
+    return done;
+  }
+
+  void _finish() {
+    if (_done.isCompleted) return;
+    _done.complete();
+    _onClosed(this);
+    unawaited(_tls
+        .close()
+        .timeout(const Duration(seconds: 2))
+        .then<void>((_) {}, onError: (Object _) {})
+        .whenComplete(() => _discard(_raw)));
+    unawaited(_frames.close());
+  }
+}
