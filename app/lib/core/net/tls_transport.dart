@@ -14,12 +14,10 @@ import '../protocol/frame_codec.dart';
 /// socket, so a silent peer could not be disconnected when its time runs out.
 class TlsTransport implements SecureTransport {
   TlsTransport({
-    required DeviceCert identity,
-    required List<Uint8List> Function() trustedCerts,
-    Duration preAuthTimeout = Limits.preAuthTimeout,
-  })  : _identity = identity,
-        _trustedCerts = trustedCerts,
-        _preAuthTimeout = preAuthTimeout;
+    required this._identity,
+    required this._trustedCerts,
+    this._preAuthTimeout = Limits.preAuthTimeout,
+  });
 
   final DeviceCert _identity;
   final List<Uint8List> Function() _trustedCerts;
@@ -247,10 +245,9 @@ class _TlsLink implements FriendLink {
     this._raw,
     int maxFrameBytes,
     this._onClosed, {
-    Uint8List? peerCertDer,
+    this._peerCertDer,
     this.outbound = false,
-  })  : _peerCertDer = peerCertDer,
-        _decoder = FrameDecoder(maxFrameBytes: maxFrameBytes),
+  })  : _decoder = FrameDecoder(maxFrameBytes: maxFrameBytes),
         _maxFrameBytes = maxFrameBytes {
     _frames = StreamController<Frame>(
       onListen: _start,

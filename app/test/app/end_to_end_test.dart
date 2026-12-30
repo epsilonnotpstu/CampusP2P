@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:campus_p2p/app/app_core.dart';
 import 'package:campus_p2p/core/api.dart';

@@ -9,7 +9,7 @@ import '../core/api.dart';
 void listenForPairingRequests(AppCore core, GlobalKey<NavigatorState> navigator) {
   core.pairing.requests.listen((request) {
     final context = navigator.currentContext;
-    if (context == null) return request.decline();
+    if (context == null || !context.mounted) return request.decline();
     unawaited(showDialog<bool>(
       context: context,
       barrierDismissible: false,
