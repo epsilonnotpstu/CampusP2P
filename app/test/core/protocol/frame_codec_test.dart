@@ -548,4 +548,14 @@ void main() {
       }
     });
   });
+
+  test('control characters are refused, line breaks and tabs are not', () {
+    final id = 'a' * 32;
+    for (final c in ['\u0000', '\u0007', '\u001b', '\u001f']) {
+      expect(() => encodeFrame(MessageFrame(id: id, text: 'x$c')), throwsA(isA<ProtocolException>()));
+    }
+    encodeFrame(MessageFrame(id: id, text: 'এক\nদুই\tতিন'));
+    // The worst text that is still allowed must fit in a frame.
+    encodeFrame(MessageFrame(id: id, text: '"' * Limits.maxTextBytes));
+  });
 }

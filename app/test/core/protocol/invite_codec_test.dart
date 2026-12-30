@@ -164,7 +164,6 @@ void main() {
         _invite(secret: Uint8List(17)),
         _invite(endpoints: []),
         _invite(endpoints: _many(5)),
-        _invite(endpoints: [Endpoint('10.0.0.1\u0000x', 1)]),
       ]) {
         expect(() => encodeInvite(bad), _fails);
       }

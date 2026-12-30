@@ -33,6 +33,13 @@ void main() {
         '94821 74106 50654 30103 41234 95511');
   });
 
+  test('vector computed with Python hashlib', () {
+    expect(
+        safetyNumber('aa' * 32, 'bb' * 32),
+        '05163 08121 93036 42596 94166 95778 '
+        '46936 80868 34033 37922 33873 67767');
+  });
+
   test('both sides see the same number', () {
     expect(safetyNumber(_hex(_high), _hex(_low)), safetyNumber(_hex(_low), _hex(_high)));
   });
