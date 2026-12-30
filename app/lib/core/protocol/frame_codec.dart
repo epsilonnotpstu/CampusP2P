@@ -8,6 +8,9 @@ import '../api.dart';
 const _maxDepth = 4;
 
 final _idPattern = RegExp(r'^[0-9a-f]{32}$');
+/// All but tab and line breaks. Besides being unprintable, they grow sixfold in
+/// JSON, so a text within the limit could exceed the frame size.
+final _control = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f]');
 final _loneSurrogate = RegExp(r'\p{Cs}', unicode: true);
 
 /// Characters that could hide or reorder parts of a displayed name: controls,
@@ -259,7 +262,7 @@ String _text(Object? value) {
   final text = _typed<String>(value);
   // The surrogate check must come first: utf8.encode would replace them.
   if (text.trim().isEmpty ||
-      text.contains('\u0000') ||
+      text.contains(_control) ||
       text.contains(_loneSurrogate) ||
       utf8.encode(text).length > Limits.maxTextBytes) {
     throw const ProtocolException('text');
