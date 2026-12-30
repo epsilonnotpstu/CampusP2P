@@ -321,6 +321,8 @@ class _TlsLink implements FriendLink {
         onFirstFrame = null;
         _frames.add(frame);
       }
+      // An error behind valid frames is reported by the next call.
+      _decoder.add(Uint8List(0));
     } on ProtocolException catch (e) {
       _frames.addError(e);
       _finish();
