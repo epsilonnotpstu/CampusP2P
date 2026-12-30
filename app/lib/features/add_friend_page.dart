@@ -24,7 +24,7 @@ class AddFriendPage extends StatelessWidget {
   Future<void> _copyLink(BuildContext context) async {
     if (core.ownEndpoints.isEmpty) return _say(context, tr('আগে ওয়াইফাইয়ে যুক্ত হও।', 'Connect to Wi-Fi first.'));
     final link = core.pairing.createInvite(ttl: Limits.linkInviteTtl, endpoints: core.ownEndpoints);
-    await Clipboard.setData(ClipboardData(text: link));
+    await (host?.copySensitive(link) ?? Clipboard.setData(ClipboardData(text: link)));
     if (context.mounted) {
       _say(
         context,
@@ -167,7 +167,7 @@ class _QrPage extends StatefulWidget {
 }
 
 class _QrPageState extends State<_QrPage> {
-  late String _code;
+  String? _code; // null without a network
   late Timer _timer;
   var _left = Limits.qrInviteTtl;
   final _clock = Stopwatch()..start();
@@ -181,15 +181,24 @@ class _QrPageState extends State<_QrPage> {
     widget.core.addListener(_maybeDone);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       setState(() => _left = Limits.qrInviteTtl - _clock.elapsed);
-      if (_left <= Duration.zero) setState(_create);
+      if (_left <= Duration.zero || _code == null) setState(_create);
     });
   }
 
+  /// Touches only the invite of this page: a link sent earlier keeps working.
   void _create() {
+    _cancel();
     _clock.reset();
     _left = Limits.qrInviteTtl;
-    _code = widget.core.pairing
-        .createInvite(ttl: Limits.qrInviteTtl, endpoints: widget.core.ownEndpoints);
+    final endpoints = widget.core.ownEndpoints;
+    if (endpoints.isEmpty) return;
+    _code = widget.core.pairing.createInvite(ttl: Limits.qrInviteTtl, endpoints: endpoints);
+  }
+
+  void _cancel() {
+    final code = _code;
+    if (code != null) widget.core.pairing.cancelInvite(code);
+    _code = null;
   }
 
   /// Closes the code as soon as it has been used.
@@ -204,23 +213,27 @@ class _QrPageState extends State<_QrPage> {
   void dispose() {
     _timer.cancel();
     widget.core.removeListener(_maybeDone);
-    widget.core.pairing.cancelInvite();
+    _cancel();
     unawaited(widget.host?.setSecureScreen(false));
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final code = _code;
     final s = _left.inSeconds.clamp(0, 3600);
     final time = '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
     return Scaffold(
       appBar: AppBar(title: Text(tr('আমার QR', 'My QR'))),
       body: Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: code == null
+            ? Text(tr('ওয়াইফাই নেই। যুক্ত হলে এখানে নতুন কোড আসবে।',
+                'No Wi-Fi. A new code will appear here once you are connected.'))
+            : Column(mainAxisSize: MainAxisSize.min, children: [
           Container(
             color: Colors.white, // scanners need a light background in dark mode
             padding: const EdgeInsets.all(12),
-            child: QrImageView(data: _code, size: 280),
+            child: QrImageView(data: code, size: 280),
           ),
           const SizedBox(height: 16),
           Text(tr('বন্ধুকে CampusP2P দিয়ে স্ক্যান করতে বলো।', 'Ask your friend to scan this with CampusP2P.')),

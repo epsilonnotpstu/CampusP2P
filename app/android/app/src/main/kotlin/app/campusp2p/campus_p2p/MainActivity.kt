@@ -1,5 +1,6 @@
 package app.campusp2p.campus_p2p
 
+import android.os.Build
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 
@@ -12,6 +13,9 @@ class MainActivity : FlutterActivity() {
         host = (application as CampusApp).ensureHost()
         host.attach(this)
         super.onCreate(savedInstanceState)
+        // No chat in the preview of recent apps. Older versions have no way to do
+        // this without also forbidding screenshots.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
     }
 
     override fun onDestroy() {

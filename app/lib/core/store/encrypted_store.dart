@@ -228,11 +228,11 @@ class EncryptedStore implements Store {
   }
 
   @override
-  List<ChatMessage> pending(Fingerprint friend) => _guard(() => [
+  List<ChatMessage> pending(Fingerprint friend, {int limit = -1}) => _guard(() => [
         for (final row in _db.select(
           'SELECT * FROM messages WHERE friend = ? AND outgoing = 1 AND delivered = 0 '
-          'ORDER BY seq',
-          [friend],
+          'ORDER BY seq LIMIT ?', // a negative limit means none
+          [friend, limit],
         ))
           _messageOf(row),
       ]);

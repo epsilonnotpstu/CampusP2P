@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show SocketException;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -17,10 +18,13 @@ class DefaultConnectionManager implements ConnectionManager {
     required this._pairing,
     required this._self,
     this._limits = const ConnectionLimits(),
+    this._mayDial = _always,
     Random? random,
     Stopwatch? clock,
   })  : _random = random ?? Random.secure(),
         _clock = (clock ?? Stopwatch())..start();
+
+  static bool _always() => true;
 
   static const _maxInboundPerFriend = 2;
   static const _maxFriendsDialled = 6;
@@ -30,6 +34,10 @@ class DefaultConnectionManager implements ConnectionManager {
   final PairingService _pairing;
   final Fingerprint _self;
   final ConnectionLimits _limits;
+
+  /// False while dialling would leave through the wrong network. When it turns
+  /// true, [setOwnEndpoints] must be called to start again.
+  final bool Function() _mayDial;
   final Random _random;
   final Stopwatch _clock;
 
@@ -128,6 +136,15 @@ class DefaultConnectionManager implements ConnectionManager {
         }
       }
       _redial(peer);
+    }
+  }
+
+  @override
+  void probeLinks() {
+    for (final peer in _peers.values.toList()) {
+      for (final session in peer.sessions.toList()) {
+        session.probe();
+      }
     }
   }
 
@@ -285,7 +302,7 @@ class DefaultConnectionManager implements ConnectionManager {
     if (session.establishedFor >= _limits.minBackoff) {
       _redial(peer);
     } else {
-      _dialLater(peer);
+      _dialLater(peer, answered: true);
     }
   }
 
@@ -297,9 +314,10 @@ class DefaultConnectionManager implements ConnectionManager {
     _dialSoon(peer);
   }
 
-  void _dialLater(_Peer peer) {
+  void _dialLater(_Peer peer, {bool answered = false}) {
     if (_stopped || peer.gone) return;
-    final longest = _limits.maxBackoff.inMicroseconds;
+    var longest = _limits.maxBackoff.inMicroseconds;
+    if (answered) longest = min(longest, _limits.answeredBackoff.inMicroseconds);
     final step = _limits.minBackoff.inMicroseconds * pow(2, min(++peer.failures, 30));
     final limit = min(step, longest).toDouble();
     // Between half of the limit and all of it, so that two sides drift apart.
@@ -310,7 +328,7 @@ class DefaultConnectionManager implements ConnectionManager {
 
   void _dialSoon(_Peer peer) {
     if (!_started || _stopped || peer.gone || peer.fingerprint == _self) return;
-    if (peer.sessions.isNotEmpty || peer.attempt != null) return;
+    if (peer.sessions.isNotEmpty || peer.attempt != null || !_mayDial()) return;
     peer.retry?.cancel();
     _waitingToDial.add(peer);
     _startDials();
@@ -349,8 +367,10 @@ class DefaultConnectionManager implements ConnectionManager {
     FriendLink? link;
     try {
       link = await _transport.dial(endpoint, certDer: certDer);
+    } on SocketException {
+      // Unreachable.
     } catch (_) {
-      // Unreachable, or somebody else lives there now.
+      attempt.answered = true; // cut off, refused, or somebody else lives there now
     }
     attempt.open--;
     if (attempt.over) {
@@ -361,7 +381,7 @@ class DefaultConnectionManager implements ConnectionManager {
     if (link == null) {
       if (attempt.open > 0) return;
       _endAttempt(peer, attempt);
-      if (peer.sessions.isEmpty) _dialLater(peer);
+      if (peer.sessions.isEmpty) _dialLater(peer, answered: attempt.answered);
       return;
     }
     _endAttempt(peer, attempt);
@@ -389,6 +409,7 @@ class _Attempt {
   _Attempt(this.open);
   int open;
   bool over = false;
+  bool answered = false;
 }
 
 class _Peer {

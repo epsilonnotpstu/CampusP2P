@@ -132,8 +132,10 @@ void main() {
   Future<void> begin({
     ConnectionLimits limits = const ConnectionLimits(),
     String self = '',
+    bool Function()? mayDial,
   }) async {
     manager = DefaultConnectionManager(
+      mayDial: mayDial ?? () => true,
       transport: transport,
       store: store,
       pairing: pairing,
@@ -395,6 +397,7 @@ void main() {
       addFriend(1, endpoints: [at(1)]);
       await begin();
       final link = await connect();
+      expect(store.friend(fp)!.endpoints, [at(1)], reason: 'connect() announced none');
       link.receive(EndpointsFrame([at(2), at(3)]));
       link.receive(const EndpointsFrame([]));
       await settle();
@@ -542,6 +545,94 @@ void main() {
       await settle();
       manager.setOwnEndpoints([at(9)]);
       expect(transport.dialled, hasLength(6));
+    });
+
+    test('a friend who answers but is cut off is tried again sooner', () async {
+      Future<int> tries(Object error) async {
+        store = newStore();
+        transport = FakeTransport();
+        addFriend(1, endpoints: [at(1)]);
+        transport.onDial = (_, _) async => throw error;
+        await begin(
+          limits: const ConnectionLimits(
+            minBackoff: Duration(milliseconds: 10),
+            answeredBackoff: Duration(milliseconds: 20),
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        await manager.stop();
+        return transport.dialled.length;
+      }
+
+      final unreachable = await tries(const SocketException('no answer'));
+      final cutOff = await tries(const HandshakeException('cut off'));
+      expect(unreachable, lessThan(9));
+      expect(cutOff, greaterThan(18));
+    });
+
+    test('nothing is dialled over the wrong network', () async {
+      addFriend(1, endpoints: [at(1)]);
+      var wifi = false;
+      await begin(mayDial: () => wifi);
+      manager.sendMessage(fp, 'waits');
+      manager.setOwnEndpoints([]);
+      await settle();
+      expect(transport.dialled, isEmpty);
+      wifi = true;
+      manager.setOwnEndpoints([at(9)]);
+      await settle();
+      expect(transport.dialled, [at(1)]);
+    });
+
+    test('after a sleep a dead link is found quickly, a live one stays', () async {
+      addFriend(1);
+      addFriend(2);
+      await begin(limits: const ConnectionLimits(probeTimeout: Duration(milliseconds: 100)));
+      final dead = await connect(), alive = await connect(friend: 2);
+      manager.probeLinks();
+      await settle();
+      expect(alive.all<PingFrame>(), hasLength(1));
+      alive.receive(const PongFrame());
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(dead.closed, isTrue);
+      expect(alive.closed, isFalse);
+    });
+
+    test('a stream of endpoint changes is stored rarely, and the last one wins', () async {
+      addFriend(1, verified: false);
+      await begin(limits: const ConnectionLimits(endpointInterval: Duration(milliseconds: 100)));
+      final link = await connect();
+      var writes = 0;
+      store.changes.listen((_) => writes++);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      for (var i = 1; i <= 40; i++) {
+        link.receive(EndpointsFrame([at(i)]));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(store.friend(fp)!.endpoints, [at(40)]);
+      expect(writes, 2);
+      link.receive(EndpointsFrame([at(41)]));
+      link.receive(EndpointsFrame([at(42)]));
+      await settle();
+      await link.close();
+      await settle();
+      expect(store.friend(fp)!.endpoints, [at(42)], reason: 'kept when the link ends');
+    });
+
+    test('a queue longer than the window is sent completely and in order', () async {
+      addFriend(1);
+      await begin(limits: const ConnectionLimits(burst: 12)); // our window: 5
+      final all = [for (var i = 0; i < 40; i++) store.queueOutgoing(fp, 'm$i')];
+      expect(store.pending(fp, limit: 5).map((m) => m.text), [for (var i = 0; i < 5; i++) 'm$i']);
+      final link = await connect();
+      expect(link.texts.length, lessThanOrEqualTo(5));
+      expect(link.texts, ['m0', 'm1', 'm2']); // two of five went to our own frames
+      for (var acked = 0; acked < all.length; acked++) {
+        await until(() => link.texts.length > acked);
+        link.receive(AckFrame(all[acked].id));
+      }
+      await until(() => store.pending(fp).isEmpty);
+      expect(link.texts, [for (var i = 0; i < 40; i++) 'm$i']);
     });
 
     test('a friend that hangs up at once does not cause a tight loop', () async {

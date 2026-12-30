@@ -4,11 +4,14 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
@@ -75,6 +78,15 @@ class HostChannel(
                     result.success(null)
                 }
             }
+            "copySensitive" -> {
+                val text = call.arguments as? String
+                if (text == null) {
+                    result.error("bad-arguments", null, null)
+                } else {
+                    copySensitive(text)
+                    result.success(null)
+                }
+            }
             "setSecureScreen" -> {
                 val secure = call.arguments as? Boolean
                 if (secure == null) {
@@ -87,6 +99,16 @@ class HostChannel(
             }
             else -> result.notImplemented()
         }
+    }
+
+    private fun copySensitive(text: String) {
+        val clip = ClipData.newPlainText("CampusP2P", text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            // ClipDescription.EXTRA_IS_SENSITIVE, a constant only since Android 13.
+            clip.description.extras =
+                PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        }
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
     }
 
     private fun applySecureScreen() {

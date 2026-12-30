@@ -58,10 +58,7 @@ class VerifyPage extends StatelessWidget {
           else ...[
             FilledButton.icon(
               icon: const Icon(Icons.verified_user),
-              onPressed: () {
-                core.connections.setVerified(fingerprint, true);
-                Navigator.pop(context);
-              },
+              onPressed: () => _confirm(context, friend),
               label: Text(tr('সব সংখ্যা হুবহু মিলেছে', 'All digits match')),
             ),
             const SizedBox(height: 12),
@@ -74,6 +71,33 @@ class VerifyPage extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// A second question, because the button is also the quickest way to get rid of
+  /// this page, and everything depends on it being true.
+  Future<void> _confirm(BuildContext context, Friend friend) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr('সত্যিই মিলিয়েছ?', 'Did you really compare?')),
+        content: Text(tr(
+            'তুমি কি ${friend.name}-এর সঙ্গে সামনাসামনি বা চেনা গলায় ফোন কলে ৬০টা সংখ্যাই মিলিয়েছ?\n\n'
+                'না মিলিয়ে "হ্যাঁ" চাপলে মাঝখানে কেউ থাকলে সে তোমাদের সব মেসেজ পড়তে পারবে।',
+            'Did you compare all 60 digits with ${friend.name}, in person or in a call where you know the voice?\n\n'
+                'If you press "Yes" without comparing, someone in the middle could read all your messages.')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(tr('না, এখনো না', 'No, not yet'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(tr('হ্যাঁ, সব মিলিয়েছি', 'Yes, all of them'))),
+        ],
+      ),
+    );
+    if (sure != true || !context.mounted) return;
+    core.connections.setVerified(fingerprint, true);
+    Navigator.pop(context);
   }
 
   Future<void> _mismatch(BuildContext context, Friend friend) async {

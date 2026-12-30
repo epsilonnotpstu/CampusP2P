@@ -54,9 +54,11 @@ class DefaultPairingService implements PairingService {
   final Duration Function() _now;
   final Random _random;
 
+  static const _maxInvites = 2;
+
   final _requests = StreamController<PairingRequest>.broadcast();
   final _provisional = <Fingerprint, _Provisional>{};
-  _LiveInvite? _invite;
+  final _invites = <_LiveInvite>[]; // oldest first
   _Request? _pending;
 
   // ------------------------------------------------------------- inviter
@@ -75,12 +77,14 @@ class DefaultPairingService implements PairingService {
       secret: secret,
       endpoints: endpoints,
     ));
-    _invite = _LiveInvite(sha256.convert(secret).bytes, _now() + ttl);
+    _invites.removeWhere((i) => _now() >= i.deadline);
+    if (_invites.length >= _maxInvites) _invites.removeAt(0);
+    _invites.add(_LiveInvite(text, sha256.convert(secret).bytes, _now() + ttl));
     return text;
   }
 
   @override
-  void cancelInvite() => _invite = null;
+  void cancelInvite(String text) => _invites.removeWhere((i) => i.text == text);
 
   void _serve(Link link) {
     var first = true;
@@ -128,12 +132,10 @@ class DefaultPairingService implements PairingService {
 
   bool _consumeInvite(Uint8List secret) {
     final hash = sha256.convert(secret).bytes;
-    final invite = _invite;
+    final at = _invites.indexWhere((i) => sameBytes(hash, i.secretHash));
     // Wrong guesses change nothing: 128 bits cannot be guessed, and a limit
     // would let any stranger cancel every invite.
-    if (invite == null || !sameBytes(hash, invite.secretHash)) return false;
-    _invite = null;
-    return _now() < invite.deadline;
+    return at >= 0 && _now() < _invites.removeAt(at).deadline;
   }
 
   /// A certificate that does not parse would make every later handshake fail,
@@ -290,7 +292,8 @@ class DefaultPairingService implements PairingService {
 }
 
 class _LiveInvite {
-  _LiveInvite(this.secretHash, this.deadline);
+  _LiveInvite(this.text, this.secretHash, this.deadline);
+  final String text;
   final List<int> secretHash;
   final Duration deadline;
 }

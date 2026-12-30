@@ -45,7 +45,13 @@ void main() {
   });
 
   group('SEC-26', () {
-    test('the scanner library cannot report to Google', () {
+    test('SEC-25 a Keystore error does not delete the keys', () {
+    // The plugin's default is to delete everything.
+    final source = File('lib/platform/secure_secret_store.dart').readAsStringSync();
+    expect(source, contains('AndroidOptions(resetOnError: false)'));
+  });
+
+  test('the scanner library cannot report to Google', () {
     final removed = {
       for (final e in application.childElements)
         if (_isRemoved(e)) _attr(e, 'name')!.split('.').last,

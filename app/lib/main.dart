@@ -84,6 +84,7 @@ class _BootState extends State<_Boot> {
         directory: Directory(p.join(base.path, 'data$profile')),
         secrets: SecureSecretStore(prefix: profile),
         networkInfo: host != null ? host.networkInfo : linuxNetworkInfo,
+        onlyWithNetworkInfo: host != null,
       );
       host?.onNetworkChanged = core.networkChanged;
       host?.onStopRequested = () => unawaited(core.shutdown().whenComplete(() => exit(0)));

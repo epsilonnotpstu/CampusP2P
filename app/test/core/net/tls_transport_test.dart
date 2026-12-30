@@ -202,6 +202,43 @@ void main() {
     await until(() => closed == 100, 5);
   });
 
+  test('SEC-18 silent sockets are pushed out before anyone who has spoken', () async {
+    // Five peers have sent the start of a hello and are slow with the rest.
+    // Then come three times as many silent sockets as the listener holds.
+    final server = Peer(), friend = Peer();
+    await server.listen();
+    server.trusted.add(friend.id.certDer);
+    final sockets = <Socket>[];
+    var lost = 0;
+    Future<Socket> open(void Function() onClosed) async {
+      final s = await Socket.connect(loopback, server.endpoint.port);
+      sockets.add(s);
+      s.done.ignore();
+      s.listen((_) {}, onError: (Object _) => onClosed(), onDone: onClosed);
+      return s;
+    }
+
+    for (var i = 0; i < 5; i++) {
+      final s = await open(() => lost++);
+      s.add([0x16]);
+      await s.flush();
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    var pushedOut = 0;
+    const silent = Limits.preAuthPerAddress * 3;
+    for (var i = 0; i < silent; i++) {
+      await open(() => pushedOut++);
+    }
+    await until(() => pushedOut >= silent - Limits.preAuthPerAddress);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(lost, 0);
+    await friend.transport.dial(server.endpoint, certDer: server.id.certDer);
+    await until(() => server.friendLinks.isNotEmpty);
+    for (final s in sockets) {
+      s.destroy();
+    }
+  });
+
   test('SEC-18 a silent pairing connection is closed at the deadline', () async {
     final quick = Peer(const Duration(milliseconds: 500));
     await quick.listen();

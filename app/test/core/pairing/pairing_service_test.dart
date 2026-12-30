@@ -315,19 +315,28 @@ void main() {
       }
     });
 
-    test('a new invite replaces the old one, and cancel ends it', () async {
-      final old = secretOf(inviter.invite());
-      final current = secretOf(inviter.invite());
-      expect(current, isNot(old));
+    test('a link and a QR code work side by side; a third replaces the oldest', () async {
       final cert = DeviceCert.generate().certDer;
-      final a = await knock(inviter)
-        ..ask(old, cert);
-      await until(() => a.refusedInvalid);
-      inviter.pairing.cancelInvite();
-      final b = await knock(inviter)
-        ..ask(current, cert);
-      await until(() => b.refusedInvalid);
-      expect(inviter.requests, isEmpty);
+      Future<bool> works(String invite) async {
+        final raw = await knock(inviter)
+          ..ask(secretOf(invite), cert);
+        await until(() => raw.frames.isNotEmpty || raw.refusedInvalid);
+        final pending = raw.frames.firstOrNull is PairPendingFrame;
+        if (pending) {
+          inviter.requests.last.decline();
+          await until(() => raw.closed);
+        }
+        return pending;
+      }
+
+      final link = inviter.invite(), qr = inviter.invite();
+      inviter.pairing.cancelInvite(qr); // as when the QR page closes
+      expect(await works(qr), isFalse);
+      expect(await works(link), isTrue);
+      expect(await works(link), isFalse);
+
+      final all = [for (var i = 0; i < 3; i++) inviter.invite()];
+      expect([for (final i in all) await works(i)], [false, true, true]);
     });
 
     test('wrong, used and expired secrets get the same bytes', () async {

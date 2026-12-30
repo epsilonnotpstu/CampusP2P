@@ -7,16 +7,20 @@ import 'package:flutter_test/flutter_test.dart';
 import '../core/net/connection_manager_rules_test.dart' show newStore, until;
 import '../core/net/tls_transport_test.dart' show loopback;
 
-/// A bare TCP connection costs the stranger nothing. The listener runs in the
-/// isolate that draws the screen, so its work per connection must stay small.
+/// A TCP connection costs the stranger nothing. The listener runs in the isolate
+/// that draws the screen, so its work per connection must stay small.
 void main() {
-  Future<double> millisPerConnection(int friends) async {
+  var served = 0;
+  setUp(() => served = 0);
+
+  /// The time for connections that send [first] and then nothing more.
+  Future<double> millisPerConnection(int friends, List<int> first) async {
     final store = newStore();
     for (var i = 0; i < friends; i++) {
       store.addContact(
           certDer: DeviceCert.generate().certDer, name: 'f$i', endpoints: const []);
     }
-    var served = 0;
+    served = 0;
     final transport = TlsTransport(
       identity: DeviceCert.generate(),
       trustedCerts: () {
@@ -32,16 +36,29 @@ void main() {
       final s = await Socket.connect(loopback, port);
       addTearDown(s.destroy);
       s.done.ignore();
-      s.listen((_) {}, onError: (Object _) {});
+      var ended = false;
+      s.listen((_) {}, onError: (Object _) => ended = true, onDone: () => ended = true);
+      s.add(first);
+      await s.flush();
+      if (first.isEmpty) continue;
+      // Not a hello, so the listener hangs up as soon as it has looked at it.
+      await until(() => ended);
     }
-    await until(() => served >= connections);
     return clock.elapsedMicroseconds / 1000 / connections;
   }
 
   test('a silent connection does not cost work for every friend', () async {
-    await millisPerConnection(0); // warm-up
-    final none = await millisPerConnection(0);
-    final many = await millisPerConnection(100);
+    await millisPerConnection(100, const []);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(served, 0, reason: 'nothing may be prepared for a peer that says nothing');
+  });
+
+  test('a connection that sends rubbish does not cost work for every friend', () async {
+    final rubbish = List.filled(64, 0x41);
+    await millisPerConnection(0, rubbish); // warm-up
+    final none = await millisPerConnection(0, rubbish);
+    final many = await millisPerConnection(100, rubbish);
+    expect(served, greaterThan(0));
     expect(many, lessThan(none * 3 + 0.5), reason: '$none ms -> $many ms per connection');
   });
 }

@@ -65,6 +65,10 @@ class AndroidHost {
   /// The language of the service notification, 'bn' or 'en'.
   Future<void> setLanguage(String code) => _channel.invokeMethod<void>('setLanguage', code);
 
+  /// Copies without showing the text in the system's clipboard preview, and asks
+  /// keyboards not to keep it.
+  Future<void> copySensitive(String text) => _channel.invokeMethod<void>('copySensitive', text);
+
   /// Blocks screenshots and the preview in the recent apps list.
   Future<void> setSecureScreen(bool secure) =>
       _channel.invokeMethod<void>('setSecureScreen', secure);

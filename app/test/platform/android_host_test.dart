@@ -76,6 +76,8 @@ void main() {
     await host.stopService();
     await host.setLanguage('en');
     expect(calls.last.arguments, 'en');
+    await host.copySensitive('link');
+    expect(calls.last.arguments, 'link');
     await host.setSecureScreen(true);
     expect(calls.map((c) => c.method), [
       'startService',
@@ -84,6 +86,7 @@ void main() {
       'requestNotifications',
       'stopService',
       'setLanguage',
+      'copySensitive',
       'setSecureScreen',
     ]);
     expect(calls.last.arguments, true);

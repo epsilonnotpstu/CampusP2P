@@ -20,6 +20,7 @@ const quick = ConnectionLimits(
   welcomeTimeout: Duration(milliseconds: 500),
   minBackoff: Duration(milliseconds: 20),
   maxBackoff: Duration(milliseconds: 100),
+  endpointInterval: Duration(milliseconds: 50),
   perSecond: 2000,
 );
 

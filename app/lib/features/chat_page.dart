@@ -187,6 +187,7 @@ class _ChatPageState extends State<ChatPage> {
                 controller: _input,
                 textDirection: directionOf(_input.text),
                 onChanged: (_) => setState(() {}),
+                enableIMEPersonalizedLearning: false, // keyboards should not remember
                 minLines: 1,
                 maxLines: 5,
                 decoration: InputDecoration(

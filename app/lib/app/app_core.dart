@@ -43,9 +43,13 @@ class AppCore extends ChangeNotifier {
     required Directory directory,
     required SecretStore secrets,
     required NetworkInfoProvider networkInfo,
+    bool onlyWithNetworkInfo = false,
   }) async {
     await directory.create(recursive: true);
-    if (Platform.isLinux) await Process.run('chmod', ['700', directory.path]);
+    if (Platform.isLinux) {
+      final chmod = await Process.run('/bin/chmod', ['700', directory.path]);
+      if (chmod.exitCode != 0) throw const FileSystemException('permissions');
+    }
     // Two running copies would fight over the database and the port.
     final lock = await File(p.join(directory.path, 'lock')).open(mode: FileMode.write);
     await lock.lock(FileLock.exclusive);
@@ -76,6 +80,8 @@ class AppCore extends ChangeNotifier {
       store: store,
       pairing: pairing,
       self: self,
+      // On a phone without Wi-Fi, dials would leave through mobile data.
+      mayDial: () => !onlyWithNetworkInfo || core.mapper.state.local != null,
     );
     core.mapper = UpnpPortMapper(networkInfo: networkInfo);
     appLanguage.value = core.language;
@@ -179,7 +185,9 @@ class AppCore extends ChangeNotifier {
   /// meanwhile: the router may have dropped our port, and friends may be back.
   void resumed() {
     networkChanged();
-    connections.setOwnEndpoints(ownEndpoints);
+    connections
+      ..probeLinks()
+      ..setOwnEndpoints(ownEndpoints);
   }
 
   Future<void> shutdown() => _closing ??= () async {

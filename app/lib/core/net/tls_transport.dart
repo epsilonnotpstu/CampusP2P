@@ -85,10 +85,13 @@ class TlsTransport implements SecureTransport {
       return;
     }
     try {
-      final trusted = _trustedCerts();
+      // Nothing is spent on a socket before it has spoken.
+      final hello = await guard.race(guard.firstBytes());
       final tls = await guard.race(RawSecureSocket.secureServer(
         raw,
-        _contextFor(trusted),
+        _contextFor(_trustedCerts()),
+        subscription: guard.events,
+        bufferedData: hello,
         requestClientCertificate: true,
       ));
       final der = tls.peerCertificate?.der;
@@ -126,10 +129,11 @@ class TlsTransport implements SecureTransport {
     _links.add(link);
   }
 
-  /// A newcomer pushes out a random waiting connection instead of being refused.
-  /// Whoever opens many sockets mostly hits their own, while a friend needs well
-  /// under a second. Pushing out the oldest would let a steady stream of sockets
-  /// hit every friend whose handshake takes a few round trips.
+  /// A newcomer pushes out a waiting connection instead of being refused. First
+  /// go those that have not said anything: a friend speaks at once. Among equals
+  /// the choice is random, so whoever opens many sockets mostly hits their own.
+  /// Pushing out the oldest would let a steady stream of sockets hit every friend
+  /// whose handshake takes a few round trips.
   _Guard _admit(RawSocket raw) {
     final address = raw.remoteAddress.address;
     final sameAddress = _waiting.where((g) => g.address == address).toList();
@@ -141,7 +145,9 @@ class TlsTransport implements SecureTransport {
   }
 
   void _evictOneOf(List<_Guard> guards) {
-    final victim = guards[_random.nextInt(guards.length)];
+    final silent = guards.where((g) => !g.spoke).toList();
+    final from = silent.isEmpty ? guards : silent;
+    final victim = from[_random.nextInt(from.length)];
     _waiting.remove(victim);
     victim.abort();
   }
@@ -248,6 +254,29 @@ class _Guard {
   final String address;
   final _aborted = Completer<Never>();
   late final Timer _timer;
+  StreamSubscription<RawSocketEvent>? events;
+  bool spoke = false;
+
+  /// Waits for the start of the peer's TLS hello, which TLS must then be given.
+  Future<Uint8List> firstBytes() {
+    final bytes = Completer<Uint8List>();
+    void fail([Object? _]) {
+      if (!bytes.isCompleted) bytes.completeError(const ProtocolException('no-hello'));
+    }
+
+    events = _raw.listen((event) {
+      if (event == RawSocketEvent.read && !bytes.isCompleted) {
+        final data = _raw.read();
+        if (data == null || data.isEmpty) return;
+        spoke = true;
+        _raw.readEventsEnabled = false; // whatever follows belongs to TLS
+        bytes.complete(data);
+      } else if (event == RawSocketEvent.readClosed || event == RawSocketEvent.closed) {
+        fail();
+      }
+    }, onError: fail, onDone: fail);
+    return bytes.future;
+  }
 
   Future<T> race<T>(Future<T> work) {
     // The loser's late error must not become an unhandled exception.

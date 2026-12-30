@@ -255,8 +255,8 @@ abstract interface class Store {
   /// Throws [NotVerifiedException] for an unverified contact.
   ChatMessage queueOutgoing(Fingerprint friend, String text);
 
-  /// Undelivered outgoing messages, oldest first.
-  List<ChatMessage> pending(Fingerprint friend);
+  /// Undelivered outgoing messages, oldest first; all of them without a [limit].
+  List<ChatMessage> pending(Fingerprint friend, {int limit});
   void markDelivered(Fingerprint friend, String id);
 
   /// False if this id from this friend is already stored. Throws
@@ -308,9 +308,10 @@ class JoinException implements Exception {
 }
 
 abstract interface class PairingService {
-  /// Creates the only live invite; an earlier one stops working.
+  /// At most two invites work at a time, such as a link that was sent and the QR
+  /// code on the screen. A third replaces the oldest.
   String createInvite({required Duration ttl, required List<Endpoint> endpoints});
-  void cancelInvite();
+  void cancelInvite(String invite);
   Stream<PairingRequest> get requests;
 
   /// Approved joiners that have not yet proved possession of their key.
@@ -387,4 +388,7 @@ abstract interface class ConnectionManager {
 
   /// Our reachable addresses changed; tell connected friends and redial.
   void setOwnEndpoints(List<Endpoint> endpoints);
+
+  /// Finds out quickly which links did not survive a sleep.
+  void probeLinks();
 }

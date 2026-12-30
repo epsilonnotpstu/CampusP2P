@@ -13,6 +13,8 @@ class ConnectionLimits {
     this.probeTimeout = const Duration(seconds: 5),
     this.minBackoff = const Duration(seconds: 2),
     this.maxBackoff = const Duration(minutes: 5),
+    this.answeredBackoff = const Duration(seconds: 20),
+    this.endpointInterval = const Duration(seconds: 5),
     this.burst = 60,
     this.perSecond = 10,
   });
@@ -26,6 +28,13 @@ class ConnectionLimits {
   final Duration probeTimeout;
   final Duration minBackoff;
   final Duration maxBackoff;
+
+  /// The longest wait when somebody answered but the link did not come about.
+  /// The friend is probably there, with strangers crowding the door.
+  final Duration answeredBackoff;
+
+  /// A peer's new endpoints are stored at most this often.
+  final Duration endpointInterval;
 
   /// What a peer may send us on one link.
   final int burst;
@@ -120,7 +129,8 @@ class FriendSession {
   bool _announcedReady = false;
   bool _peerReady = false;
   bool _missedMessages = false;
-  Timer? _deadline, _ping, _age, _refill;
+  Timer? _deadline, _ping, _age, _refill, _endpointPause;
+  List<Endpoint>? _latestEndpoints;
 
   bool get established => _establishedAt != null;
   bool get peerReady => _peerReady;
@@ -155,7 +165,9 @@ class FriendSession {
   /// Sends queued messages as far as verification, window and rate allow.
   void flush() => _guard(() {
         if (!_sending || !_peerReady || !_verified) return;
-        for (final message in _store.pending(link.peer)) {
+        // Enough to fill the window; a long queue is not read again for every ack.
+        final enough = _inFlight.length + _unsendable.length + _limits.ownBurst;
+        for (final message in _store.pending(link.peer, limit: enough)) {
           final id = message.id;
           if (_inFlight.contains(id) || _unsendable.contains(id)) continue;
           if (_inFlight.length >= _limits.ownBurst) return; // an ack continues
@@ -194,13 +206,25 @@ class FriendSession {
 
   void ping() => _guard(() => _send(const PingFrame()));
 
+  /// Closes the link soon unless the peer answers. For use after a sleep, in
+  /// which the usual timers stood still.
+  void probe() => _guard(() {
+        if (!established) return;
+        _send(const PingFrame());
+        _deadline?.cancel();
+        _deadline = Timer(_limits.probeTimeout, close);
+      });
+
   Future<void> close() {
     final closed = closeLink(link);
     if (!_ended) {
       _ended = true;
-      for (final timer in [_deadline, _ping, _age, _refill]) {
+      for (final timer in [_deadline, _ping, _age, _refill, _endpointPause]) {
         timer?.cancel();
       }
+      try {
+        _storeEndpoints();
+      } catch (_) {} // the friend may have been removed
       onEnded(this);
     }
     return closed;
@@ -250,8 +274,14 @@ class FriendSession {
         _peerReady = frame.ready;
         flush();
       case EndpointsFrame():
-        if (frame.endpoints.isNotEmpty) {
-          _store.setEndpoints(link.peer, frame.endpoints);
+        if (frame.endpoints.isEmpty) break;
+        _latestEndpoints = frame.endpoints;
+        if (_endpointPause == null) {
+          _storeEndpoints();
+          _endpointPause = Timer(_limits.endpointInterval, () {
+            _endpointPause = null;
+            _guard(_storeEndpoints);
+          });
         }
       case PingFrame():
         _send(const PongFrame());
@@ -265,6 +295,13 @@ class FriendSession {
         throw const ProtocolException('unexpected-frame');
     }
     if (!_ended) onTraffic(this);
+  }
+
+  /// Each write waits for the disk, so a peer must not cause many of them.
+  void _storeEndpoints() {
+    final latest = _latestEndpoints;
+    _latestEndpoints = null;
+    if (latest != null) _store.setEndpoints(link.peer, latest);
   }
 
   void _receiveMessage(MessageFrame frame) {

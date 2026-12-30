@@ -11,6 +11,7 @@ import 'package:campus_p2p/features/verify_page.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 class _Secrets implements SecretStore {
   final values = <String, String>{};
@@ -168,6 +169,56 @@ void main() {
       await stop(tester);
     });
   }
+
+  testWidgets('one tap does not verify: the user must confirm having compared', (tester) async {
+    await start(tester);
+    a.ownName = 'Rafi';
+    b.ownName = 'Tanvir';
+    a.language = AppLanguage.en;
+    await pair(tester);
+    bool verified() => a.store.friend(b.self)!.verified;
+    await show(tester, VerifyPage(core: a, fingerprint: b.self), 'verify-1');
+    await tester.tap(find.text('All digits match'));
+    await tester.pumpAndSettle();
+    await snap(tester, 'verify-2-confirm');
+    expect(verified(), isFalse);
+    await tester.tap(find.text('No, not yet'));
+    await tester.pumpAndSettle();
+    expect(verified(), isFalse);
+    await tester.tap(find.text('All digits match'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Yes, all of them'));
+    await tester.pumpAndSettle();
+    expect(verified(), isTrue);
+    await stop(tester);
+  });
+
+  testWidgets('the QR page keeps a sent link alive and never shows a dead code', (tester) async {
+    await start(tester);
+    a.ownName = 'Rafi';
+    a.language = AppLanguage.en;
+    final link = a.pairing.createInvite(ttl: Limits.linkInviteTtl, endpoints: a.ownEndpoints);
+    await show(tester, AddFriendPage(core: a), 'qr-0');
+    await tester.tap(find.text('Show my QR'));
+    await tester.pumpAndSettle();
+    expect(find.byType(QrImageView), findsOneWidget);
+    // The network goes away; the code runs out.
+    a.manualEndpoint = null;
+    await tester.pump(Limits.qrInviteTtl);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.runAsync(() async => a.manualEndpoint = Endpoint('127.0.0.1', a.listenPort));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(QrImageView), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    b.ownName = 'Tanvir';
+    await tester.runAsync(() async {
+      a.pairing.requests.first.then((r) => r.approve()).ignore();
+      await b.pairing.join(link);
+    });
+    await wait(tester, () => a.store.friend(b.self) != null);
+    await stop(tester);
+  });
 
   testWidgets('first run asks for a language and a usable name; the choice is kept', (tester) async {
     await start(tester);

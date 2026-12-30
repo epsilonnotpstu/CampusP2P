@@ -10,6 +10,8 @@
 | Stolen phone | Reading the database offline | Risk while locked | An unlocked or rooted phone |
 | Intercepted invite link | Reuse; chatting before numbers match | - | Being added as an unverified contact |
 
+Also accepted in this release: a stranger who finds the port sees the device's permanent certificate, so they can recognise the same device at another address, but not its name or friends; a verified friend can fill storage with messages until they are deleted; contact names appear in notifications; before Android 13 the recent-apps list can show an open chat.
+
 Recorded traffic is not claimed to resist a future quantum computer. The identity key is in app memory while the app runs.
 
 ## Owner's decision
@@ -27,7 +29,7 @@ Until a user confirms that the 60-digit safety numbers match, that contact is **
 | SEC-07 | Works with a wrong clock | 1971 and 2045 clocks connect |
 | SEC-08 | `welcome` needed before sending | Withheld welcome: message stays queued |
 | SEC-09 | Invite is single-use | Two parallel redemptions: one wins |
-| SEC-10 | Invite expiry is monotonic | Clock set back: still expires |
+| SEC-10 | Invite expiry is monotonic | Clock set back: still expires; deep sleep counts |
 | SEC-11 | Pairing proves key possession | Joiner sending someone else's certificate never becomes a friend |
 | SEC-12 | Inviter must approve | Declined or unanswered: nothing saved |
 | SEC-13 | Every new contact starts unverified, and unverified contacts cannot exchange messages in either direction | Send is refused by core; an incoming message is not stored, shown or acknowledged |
