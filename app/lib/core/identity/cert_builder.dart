@@ -91,6 +91,58 @@ class DeviceCert {
     return DeviceCert._(certDer, keyDer);
   }
 
+  /// Restores a stored identity. Throws a [FormatException] without content
+  /// unless [keyDer] is a key in our own layout and its public point, computed
+  /// again from the secret scalar, is the public key of [certDer].
+  factory DeviceCert.fromDer(Uint8List certDer, Uint8List keyDer) {
+    const invalid = FormatException('invalid identity');
+    if (keyDer.length != 121) throw invalid;
+    final curve = ECCurve_secp256r1();
+    final d = _scalarOf(keyDer);
+    if (d == BigInt.zero || d >= curve.n) throw invalid;
+    final q = (curve.G * d)!.getEncoded(false);
+    final expectedKey = _seq([
+      _tlv(0x02, [1]),
+      _tlv(0x04, _fixed32(d)),
+      _tlv(0xa0, _oid(_prime256v1)),
+      _tlv(0xa1, _bitString(q)),
+    ]);
+    if (_hex(keyDer) != _hex(expectedKey)) throw invalid;
+
+    // Reads the header of the DER element at [at], which must end by [limit].
+    ({int body, int end}) element(int at, int limit) {
+      if (at + 2 > limit) throw invalid;
+      var body = at + 2;
+      var length = certDer[at + 1];
+      if (length >= 0x80) {
+        final count = length - 0x80;
+        if (count < 1 || count > 2 || body + count > limit) throw invalid;
+        length = 0;
+        for (var i = 0; i < count; i++) {
+          length = length << 8 | certDer[body++];
+        }
+      }
+      if (body + length > limit) throw invalid;
+      return (body: body, end: body + length);
+    }
+
+    final certificate = element(0, certDer.length);
+    if (certificate.end != certDer.length) throw invalid;
+    final tbs = element(certificate.body, certificate.end);
+    // Version, serial, algorithm, issuer, validity and subject come first.
+    var at = tbs.body;
+    for (var i = 0; i < 6; i++) {
+      at = element(at, tbs.end).end;
+    }
+    final publicKey = certDer.sublist(at, element(at, tbs.end).end);
+    final expectedPublicKey = _seq([
+      _seq([_oid(_ecPublicKey), _oid(_prime256v1)]),
+      _bitString(q),
+    ]);
+    if (_hex(publicKey) != _hex(expectedPublicKey)) throw invalid;
+    return DeviceCert._(Uint8List.fromList(certDer), Uint8List.fromList(keyDer));
+  }
+
   static const _ecdsaWithSha256 = [0x2a, 0x86, 0x48, 0xce, 0x3d, 4, 3, 2];
   static const _ecPublicKey = [0x2a, 0x86, 0x48, 0xce, 0x3d, 2, 1];
   static const _prime256v1 = [0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, 7];
