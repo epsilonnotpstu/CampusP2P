@@ -8,6 +8,7 @@ import '../core/api.dart';
 import '../core/protocol/frame_codec.dart' show isValidName;
 import '../platform/android_host.dart';
 import 'add_friend_page.dart';
+import 'background_help.dart';
 import 'chat_page.dart';
 import 'network_page.dart';
 
@@ -102,7 +103,10 @@ class _HomePageState extends State<HomePage> {
               icon: const Icon(Icons.person_add_alt_1),
               label: Text(tr('বন্ধু যোগ', 'Add friend')),
             ),
-            body: friends.isEmpty
+            body: Column(children: [
+              BackgroundHelp(host: widget.host),
+              Expanded(
+                child: friends.isEmpty
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(32),
@@ -114,6 +118,8 @@ class _HomePageState extends State<HomePage> {
                     ),
                   )
                 : ListView(children: [for (final f in friends) _tile(f)]),
+              ),
+            ]),
           );
         },
       );

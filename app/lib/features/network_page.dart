@@ -6,6 +6,7 @@ import '../app/app_core.dart';
 import '../app/language.dart';
 import '../core/api.dart';
 import '../platform/android_host.dart';
+import 'background_help.dart';
 import 'home_page.dart';
 
 class NetworkPage extends StatefulWidget {
@@ -17,19 +18,7 @@ class NetworkPage extends StatefulWidget {
 }
 
 class _NetworkPageState extends State<NetworkPage> {
-  bool? _batteryFree;
   AppCore get core => widget.core;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_readBattery());
-  }
-
-  Future<void> _readBattery() async {
-    final v = await widget.host?.isIgnoringBattery();
-    if (mounted) setState(() => _batteryFree = v);
-  }
 
   static (IconData, String, String) _explain(PortMapStatus s) => switch (s) {
         PortMapStatus.mapped => (
@@ -104,17 +93,7 @@ class _NetworkPageState extends State<NetworkPage> {
                 trailing: const Icon(Icons.edit),
                 onTap: () => unawaited(_manual()),
               ),
-              if (_batteryFree == false)
-                ListTile(
-                  leading: const Icon(Icons.battery_alert),
-                  title: Text(tr('স্ক্রিন বন্ধ থাকলে মেসেজ দেরিতে আসতে পারে',
-                      'Messages may arrive late while the screen is off')),
-                  subtitle: Text(tr('ব্যাটারি সাশ্রয়ের বাইরে রাখতে চাপো', 'Tap to exempt the app from battery saving')),
-                  onTap: () async {
-                    await widget.host?.requestIgnoreBattery();
-                    await _readBattery();
-                  },
-                ),
+              BackgroundHelp(host: widget.host),
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: OutlinedButton.icon(

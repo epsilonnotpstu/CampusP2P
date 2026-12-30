@@ -71,6 +71,8 @@ void main() {
     expect(await host.startService(), isTrue);
     expect(await host.isIgnoringBattery(), isTrue);
     expect(await host.requestIgnoreBattery(), isTrue);
+    expect(await host.isAutostartBlocked(), isTrue);
+    expect(await host.openAutostart(), isTrue);
     expect(await host.requestNotifications(), isTrue);
     reply = null;
     await host.stopService();
@@ -83,6 +85,8 @@ void main() {
       'startService',
       'isIgnoringBattery',
       'requestIgnoreBattery',
+      'autostartBlocked',
+      'openAutostart',
       'requestNotifications',
       'stopService',
       'setLanguage',

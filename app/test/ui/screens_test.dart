@@ -8,6 +8,7 @@ import 'package:campus_p2p/features/chat_page.dart';
 import 'package:campus_p2p/features/home_page.dart';
 import 'package:campus_p2p/features/network_page.dart';
 import 'package:campus_p2p/features/verify_page.dart';
+import 'package:campus_p2p/platform/android_host.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -169,6 +170,37 @@ void main() {
       await stop(tester);
     });
   }
+
+  testWidgets('home names what blocks messages, opens the setting, then falls silent', (tester) async {
+    await start(tester);
+    a
+      ..ownName = 'Rafi'
+      ..language = AppLanguage.en;
+    var blocked = true;
+    final calls = <String>[];
+    const channel = MethodChannel('campusp2p/host');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return switch (call.method) { 'autostartBlocked' => blocked, _ => true };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await show(tester, HomePage(core: a, host: AndroidHost()), 'home-autostart');
+    expect(find.textContaining('battery'), findsNothing);
+    await tester.tap(find.text('No messages after the phone restarts'));
+    expect(calls, contains('openAutostart'));
+    blocked = false;
+    for (final state in [
+      AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused, //
+      AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('No messages after the phone restarts'), findsNothing);
+    await stop(tester);
+  });
 
   testWidgets('one tap does not verify: the user must confirm having compared', (tester) async {
     await start(tester);

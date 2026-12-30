@@ -59,6 +59,12 @@ class AndroidHost {
   /// [isIgnoringBattery] when the app resumes.
   Future<bool> requestIgnoreBattery() => _ask('requestIgnoreBattery');
 
+  /// The phone will not start the app after a reboot until the user allows it.
+  Future<bool> isAutostartBlocked() => _ask('autostartBlocked');
+
+  /// Opens the settings page with the switch.
+  Future<bool> openAutostart() => _ask('openAutostart');
+
   /// True when notifications are allowed after the user's decision.
   Future<bool> requestNotifications() => _ask('requestNotifications');
 

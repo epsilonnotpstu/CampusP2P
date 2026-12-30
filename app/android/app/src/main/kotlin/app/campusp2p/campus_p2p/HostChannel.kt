@@ -3,6 +3,7 @@ package app.campusp2p.campus_p2p
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -13,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.plugin.common.BinaryMessenger
@@ -68,6 +70,8 @@ class HostChannel(
             }
             "isIgnoringBattery" -> result.success(isIgnoringBattery())
             "requestIgnoreBattery" -> result.success(requestIgnoreBattery())
+            "autostartBlocked" -> result.success(autostartBlocked())
+            "openAutostart" -> result.success(openAutostart())
             "requestNotifications" -> requestNotifications(result)
             "setLanguage" -> {
                 val code = call.arguments as? String
@@ -124,6 +128,50 @@ class HostChannel(
         context.getSystemService(PowerManager::class.java)
             .isIgnoringBatteryOptimizations(context.packageName)
 
+    /**
+     * Xiaomi phones start no app after a reboot unless the user allows it, and
+     * nothing tells the app. True only if we know that it is blocked.
+     */
+    private fun autostartBlocked(): Boolean {
+        if (!Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) return false
+        return try {
+            val mode = AppOpsManager::class.java
+                .getMethod("checkOpNoThrow", Integer.TYPE, Integer.TYPE, String::class.java)
+                .invoke(
+                    context.getSystemService(AppOpsManager::class.java),
+                    MIUI_OP_AUTO_START,
+                    Process.myUid(),
+                    context.packageName,
+                )
+            mode != AppOpsManager.MODE_ALLOWED
+        } catch (e: Exception) {
+            false // not a MIUI system, or one that works differently
+        }
+    }
+
+    /** Xiaomi's list of apps, or our page in the settings, which has the switch too. */
+    private fun openAutostart(): Boolean {
+        val current = activity ?: return false
+        val list = Intent().setClassName(
+            "com.miui.securitycenter",
+            "com.miui.permcenter.autostart.AutoStartManagementActivity",
+        )
+        val details = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null),
+        )
+        return listOf(list, details).any {
+            try {
+                current.startActivity(it)
+                true
+            } catch (e: ActivityNotFoundException) {
+                false
+            } catch (e: SecurityException) {
+                false
+            }
+        }
+    }
+
     /** True when the dialog was opened; the user's answer is read with isIgnoringBattery. */
     @SuppressLint("BatteryLife") // Play policy only; without push, a sleeping app gets no messages.
     private fun requestIgnoreBattery(): Boolean {
@@ -163,5 +211,6 @@ class HostChannel(
 
     companion object {
         const val NOTIFICATION_REQUEST = 0x4350
+        private const val MIUI_OP_AUTO_START = 10008
     }
 }
