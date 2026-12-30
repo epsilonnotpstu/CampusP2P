@@ -165,4 +165,10 @@ void main() {
     expect(sources, isNot(contains('FLAG_MUTABLE')));
     expect(sources, isNot(matches(RegExp(r'\bLog\.|println\('))));
   });
+
+  test('without Wi-Fi the process never falls back to mobile data', () {
+    final source = File('$_main/kotlin/app/campusp2p/campus_p2p/WifiBinder.kt').readAsStringSync();
+    final arguments = RegExp(r'bindProcessToNetwork\((\w+)\)').allMatches(source);
+    expect([for (final m in arguments) m[1]], ['network']);
+  });
 }

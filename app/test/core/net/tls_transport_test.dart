@@ -202,9 +202,9 @@ void main() {
     await until(() => closed == 100, 5);
   });
 
-  test('SEC-18 silent sockets are pushed out before anyone who has spoken', () async {
+  test('SEC-18 sockets silent for long are pushed out first', () async {
     // Five peers have sent the start of a hello and are slow with the rest.
-    // Then come three times as many silent sockets as the listener holds.
+    // The other places are full of sockets that had time to speak but did not.
     final server = Peer(), friend = Peer();
     await server.listen();
     server.trusted.add(friend.id.certDer);
@@ -223,17 +223,52 @@ void main() {
       s.add([0x16]);
       await s.flush();
     }
-    await Future<void>.delayed(const Duration(milliseconds: 200));
     var pushedOut = 0;
-    const silent = Limits.preAuthPerAddress * 3;
-    for (var i = 0; i < silent; i++) {
+    for (var i = 5; i < Limits.preAuthPerAddress; i++) {
       await open(() => pushedOut++);
     }
-    await until(() => pushedOut >= silent - Limits.preAuthPerAddress);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    const newcomers = Limits.preAuthPerAddress ~/ 2;
+    for (var i = 0; i < newcomers; i++) {
+      await open(() => pushedOut++);
+    }
+    await until(() => pushedOut >= newcomers);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(lost, 0);
     await friend.transport.dial(server.endpoint, certDer: server.id.certDer);
     await until(() => server.friendLinks.isNotEmpty);
+    for (final s in sockets) {
+      s.destroy();
+    }
+  });
+
+  test('SEC-18 a friend about to speak is not pushed out by strangers who have', () async {
+    final server = Peer();
+    await server.listen();
+    final sockets = <Socket>[];
+    var lost = 0;
+    Future<void> open({required bool speaks}) async {
+      final s = await Socket.connect(loopback, server.endpoint.port);
+      sockets.add(s);
+      s.done.ignore();
+      void onClosed() => speaks ? null : lost++;
+      s.listen((_) {}, onError: (Object _) => onClosed(), onDone: onClosed);
+      if (speaks) s.add([0x16]);
+    }
+
+    for (var i = 10; i < Limits.preAuthPerAddress; i++) {
+      await open(speaks: true);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    for (var i = 0; i < 10; i++) {
+      await open(speaks: false); // friends whose first byte is still on its way
+    }
+    for (var i = 0; i < 30; i++) {
+      await open(speaks: true);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    // By chance about two of them; all ten if silence alone were the reason.
+    expect(lost, lessThan(8));
     for (final s in sockets) {
       s.destroy();
     }

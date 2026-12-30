@@ -454,14 +454,16 @@ void main() {
       final a = await knock(inviter)
         ..ask(secretOf(inviter.invite()), cert);
       await until(() => a.frames.isNotEmpty);
+      final other = inviter.invite();
       final b = await knock(inviter)
-        ..ask(secretOf(inviter.invite()), cert);
+        ..ask(secretOf(other), cert);
       await until(() => b.refusedInvalid);
       expect(inviter.requests, hasLength(1));
       inviter.requests.single.decline();
       await until(() => a.closed);
+      // The refusal did not use up the other invite.
       final c = await knock(inviter)
-        ..ask(secretOf(inviter.invite()), cert);
+        ..ask(secretOf(other), cert);
       await until(() => c.frames.isNotEmpty);
       expect(inviter.requests, hasLength(2));
     });

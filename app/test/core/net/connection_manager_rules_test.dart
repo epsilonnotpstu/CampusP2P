@@ -559,7 +559,7 @@ void main() {
             answeredBackoff: Duration(milliseconds: 20),
           ),
         );
-        await Future<void>.delayed(const Duration(milliseconds: 600));
+        await Future<void>.delayed(const Duration(milliseconds: 900));
         await manager.stop();
         return transport.dialled.length;
       }
@@ -567,7 +567,8 @@ void main() {
       final unreachable = await tries(const SocketException('no answer'));
       final cutOff = await tries(const HandshakeException('cut off'));
       expect(unreachable, lessThan(9));
-      expect(cutOff, greaterThan(18));
+      // The first dial and 20 quick ones, then no more: the friend may be gone.
+      expect(cutOff, inInclusiveRange(18, 21));
     });
 
     test('nothing is dialled over the wrong network', () async {

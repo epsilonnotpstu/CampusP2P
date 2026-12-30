@@ -118,8 +118,9 @@ class DefaultPairingService implements PairingService {
       unawaited(link.close());
       return null;
     }
-    if (!_consumeInvite(frame.secret) ||
-        _pending != null ||
+    // While another request waits for the user, an invite is not used up.
+    if (_pending != null ||
+        !_consumeInvite(frame.secret) ||
         !_isUsableCert(frame.certDer)) {
       _refuse(link, PairRefusal.invalid);
       return null;

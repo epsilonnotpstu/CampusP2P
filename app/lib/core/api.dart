@@ -17,8 +17,8 @@ abstract final class Limits {
   static const maxEndpoints = 4;
   static const maxCertBytes = 1024;
   // Everybody behind one router shares an address, so the second is not small.
-  static const preAuthTotal = 128;
-  static const preAuthPerAddress = 64;
+  static const preAuthTotal = 256;
+  static const preAuthPerAddress = 128;
   static const preAuthTimeout = Duration(seconds: 10);
   static const qrInviteTtl = Duration(minutes: 5);
   static const linkInviteTtl = Duration(minutes: 30);

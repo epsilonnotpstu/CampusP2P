@@ -47,7 +47,7 @@ class WifiBinder(context: Context, private val onChange: () -> Unit) {
             }
 
             override fun onLost(network: Network) {
-                main.post { if (network == bound) unbind() }
+                main.post { if (network == bound) lost() }
             }
         })
     }
@@ -55,7 +55,7 @@ class WifiBinder(context: Context, private val onChange: () -> Unit) {
     private fun bind(network: Network) {
         if (!connectivity.bindProcessToNetwork(network)) {
             // It is already gone again.
-            unbind()
+            lost()
             return
         }
         bound = network
@@ -65,8 +65,11 @@ class WifiBinder(context: Context, private val onChange: () -> Unit) {
         }
     }
 
-    private fun unbind() {
-        connectivity.bindProcessToNetwork(null)
+    /**
+     * The process stays bound to the lost network, where new connections fail,
+     * until there is Wi-Fi again. Unbinding would send them out over mobile data.
+     */
+    private fun lost() {
         bound = null
         setState(null)
     }

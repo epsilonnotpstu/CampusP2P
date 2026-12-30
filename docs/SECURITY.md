@@ -10,7 +10,7 @@
 | Stolen phone | Reading the database offline | Risk while locked | An unlocked or rooted phone |
 | Intercepted invite link | Reuse; chatting before numbers match | - | Being added as an unverified contact |
 
-Also accepted in this release: a stranger who finds the port sees the device's permanent certificate, so they can recognise the same device at another address, but not its name or friends; a verified friend can fill storage with messages until they are deleted; contact names appear in notifications; before Android 13 the recent-apps list can show an open chat.
+Also accepted in this release: a stranger who finds the port sees the device's permanent certificate, so they can recognise the same device at another address, but not its name or friends; a verified friend can fill storage with messages until they are deleted; contact names appear in notifications; before Android 13 the recent-apps list can show an open chat; while a stranger opens many hundreds of connections a second, friends may only get in after several tries (messages wait and are not lost); an approved contact can cause small disk writes by reconnecting; the port also listens on mobile data and hotspot interfaces, with the same checks.
 
 Recorded traffic is not claimed to resist a future quantum computer. The identity key is in app memory while the app runs.
 
@@ -37,7 +37,7 @@ Until a user confirms that the 60-digit safety numbers match, that contact is **
 | SEC-15 | Removing a friend is immediate | Live session closes; new session fails |
 | SEC-16 | The sender is the TLS identity | A sender field in a frame is rejected |
 | SEC-17 | Replayed message IDs are ignored | Same ID twice: one message, acknowledged twice |
-| SEC-18 | Pre-auth limits: 128 total, 64 per address, 10 s, 4 KB; a newcomer evicts a random waiting connection, so friends still get in | 100 silent sockets, or 100 new ones a second: a friend still connects |
+| SEC-18 | Pre-auth limits: 256 total, 128 per address, 10 s, 4 KB; a newcomer evicts a waiting connection, first one that is late (silent for 0.5 s, or not through the handshake after 3 s), otherwise a random one | 100 silent sockets, or 100 new ones a second: a friend still connects; strangers that send a byte do not push out friends about to speak |
 | SEC-19 | Length checked before allocation; 64 KB frames, 16 KB text | 4 GB prefix: closed, no allocation |
 | SEC-20 | Parser survives garbage | Fuzzing never throws anything but the protocol error |
 | SEC-21 | (calls) Media fingerprint enforced | Altered fingerprint: no media |

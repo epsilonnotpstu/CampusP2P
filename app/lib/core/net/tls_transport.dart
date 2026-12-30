@@ -130,10 +130,10 @@ class TlsTransport implements SecureTransport {
   }
 
   /// A newcomer pushes out a waiting connection instead of being refused. First
-  /// go those that have not said anything: a friend speaks at once. Among equals
-  /// the choice is random, so whoever opens many sockets mostly hits their own.
-  /// Pushing out the oldest would let a steady stream of sockets hit every friend
-  /// whose handshake takes a few round trips.
+  /// go those that are late: a friend is through within a few round trips. Among
+  /// the others the choice is random, so whoever opens many sockets mostly hits
+  /// their own. Always pushing out the oldest, or any socket that is still silent,
+  /// would hit friends in the middle of their handshake.
   _Guard _admit(RawSocket raw) {
     final address = raw.remoteAddress.address;
     final sameAddress = _waiting.where((g) => g.address == address).toList();
@@ -145,8 +145,8 @@ class TlsTransport implements SecureTransport {
   }
 
   void _evictOneOf(List<_Guard> guards) {
-    final silent = guards.where((g) => !g.spoke).toList();
-    final from = silent.isEmpty ? guards : silent;
+    final late = guards.where((g) => g.isLate).toList();
+    final from = late.isEmpty ? guards : late;
     final victim = from[_random.nextInt(from.length)];
     _waiting.remove(victim);
     victim.abort();
@@ -253,9 +253,12 @@ class _Guard {
   final RawSocket _raw;
   final String address;
   final _aborted = Completer<Never>();
+  final _age = Stopwatch()..start();
   late final Timer _timer;
   StreamSubscription<RawSocketEvent>? events;
-  bool spoke = false;
+  bool _spoke = false;
+
+  bool get isLate => _age.elapsedMilliseconds > (_spoke ? 3000 : 500);
 
   /// Waits for the start of the peer's TLS hello, which TLS must then be given.
   Future<Uint8List> firstBytes() {
@@ -268,7 +271,8 @@ class _Guard {
       if (event == RawSocketEvent.read && !bytes.isCompleted) {
         final data = _raw.read();
         if (data == null || data.isEmpty) return;
-        spoke = true;
+        if (data.first != 0x16) return fail(); // not a TLS handshake
+        _spoke = true;
         _raw.readEventsEnabled = false; // whatever follows belongs to TLS
         bytes.complete(data);
       } else if (event == RawSocketEvent.readClosed || event == RawSocketEvent.closed) {

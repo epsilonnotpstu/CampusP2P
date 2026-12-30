@@ -54,7 +54,8 @@ void main() {
   });
 
   test('a connection that sends rubbish does not cost work for every friend', () async {
-    final rubbish = List.filled(64, 0x41);
+    // Looks like a handshake record at first, so that TLS has to look at it.
+    final rubbish = [0x16, 3, 1, 0, 59, ...List.filled(59, 0x41)];
     await millisPerConnection(0, rubbish); // warm-up
     final none = await millisPerConnection(0, rubbish);
     final many = await millisPerConnection(100, rubbish);

@@ -28,6 +28,7 @@ class DefaultConnectionManager implements ConnectionManager {
 
   static const _maxInboundPerFriend = 2;
   static const _maxFriendsDialled = 6;
+  static const _answeredTries = 20;
 
   final SecureTransport _transport;
   final Store _store;
@@ -317,7 +318,10 @@ class DefaultConnectionManager implements ConnectionManager {
   void _dialLater(_Peer peer, {bool answered = false}) {
     if (_stopped || peer.gone) return;
     var longest = _limits.maxBackoff.inMicroseconds;
-    if (answered) longest = min(longest, _limits.answeredBackoff.inMicroseconds);
+    // Not for good: the friend may have removed us, or somebody else lives there.
+    if (answered && peer.failures < _answeredTries) {
+      longest = min(longest, _limits.answeredBackoff.inMicroseconds);
+    }
     final step = _limits.minBackoff.inMicroseconds * pow(2, min(++peer.failures, 30));
     final limit = min(step, longest).toDouble();
     // Between half of the limit and all of it, so that two sides drift apart.
