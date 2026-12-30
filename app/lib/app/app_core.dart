@@ -13,6 +13,7 @@ import '../core/net/upnp_port_mapper.dart';
 import '../core/pairing/pairing_service.dart';
 import '../core/store/encrypted_store.dart';
 import '../core/store/identity_loader.dart';
+import 'language.dart';
 
 /// Wires the core modules together and exposes what the screens need.
 class AppCore extends ChangeNotifier {
@@ -34,7 +35,8 @@ class AppCore extends ChangeNotifier {
   /// Emits the sender when a new message has been stored.
   Stream<Friend> get incoming => _incoming.stream;
 
-  static const _portKey = 'listen-port', _manualKey = 'manual-endpoint', _nameKey = 'own-name';
+  static const _portKey = 'listen-port', _manualKey = 'manual-endpoint', _nameKey = 'own-name',
+      _languageKey = 'language';
 
   static Future<AppCore> boot({
     required Directory directory,
@@ -75,6 +77,7 @@ class AppCore extends ChangeNotifier {
       self: self,
     );
     core.mapper = UpnpPortMapper(networkInfo: networkInfo);
+    appLanguage.value = core.language;
     await core._start();
     return core;
   }
@@ -132,6 +135,14 @@ class AppCore extends ChangeNotifier {
   String? get ownName => store.setting(_nameKey);
   set ownName(String? value) {
     store.setSetting(_nameKey, value!);
+    notifyListeners();
+  }
+
+  AppLanguage get language =>
+      AppLanguage.values.asNameMap()[store.setting(_languageKey)] ?? AppLanguage.bn;
+  set language(AppLanguage value) {
+    store.setSetting(_languageKey, value.name);
+    appLanguage.value = value;
     notifyListeners();
   }
 

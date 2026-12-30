@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app_core.dart';
+import '../app/language.dart';
 import '../core/api.dart';
 import '../platform/android_host.dart';
 import 'home_page.dart';
@@ -33,20 +34,31 @@ class _NetworkPageState extends State<NetworkPage> {
   static (IconData, String, String) _explain(PortMapStatus s) => switch (s) {
         PortMapStatus.mapped => (
             Icons.check_circle,
-            'পোর্ট খোলা আছে',
-            'রাউটার পোর্ট খুলে দিয়েছে। অন্য হলের বন্ধু যুক্ত হতে পারার কথা।'
+            tr('পোর্ট খোলা আছে', 'Port is open'),
+            tr('রাউটার পোর্ট খুলে দিয়েছে। অন্য হলের বন্ধু যুক্ত হতে পারার কথা।',
+                'The router opened a port. Friends in other halls should be able to connect.')
           ),
-        PortMapStatus.searching || PortMapStatus.off => (Icons.hourglass_top, 'রাউটার খোঁজা হচ্ছে', ''),
-        PortMapStatus.noNetwork => (Icons.wifi_off, 'ওয়াইফাই নেই', 'ক্যাম্পাসের ওয়াইফাই বা তারের নেটওয়ার্কে যুক্ত হও।'),
+        PortMapStatus.searching || PortMapStatus.off => (
+            Icons.hourglass_top,
+            tr('রাউটার খোঁজা হচ্ছে', 'Looking for the router'),
+            ''
+          ),
+        PortMapStatus.noNetwork => (
+            Icons.wifi_off,
+            tr('ওয়াইফাই নেই', 'No Wi-Fi'),
+            tr('ক্যাম্পাসের ওয়াইফাই বা তারের নেটওয়ার্কে যুক্ত হও।', 'Connect to the campus Wi-Fi or a cable.')
+          ),
         PortMapStatus.noUpnp => (
             Icons.warning_amber,
-            'রাউটারে UPnP পাওয়া যায়নি',
-            'রাউটারের সেটিংসে UPnP চালু করো। না পারলে যার রাউটারে UPnP আছে, সেই বন্ধুর QR বা লিংক ব্যবহার করো।'
+            tr('রাউটারে UPnP পাওয়া যায়নি', 'The router does not offer UPnP'),
+            tr('রাউটারের সেটিংসে UPnP চালু করো। না পারলে যার রাউটারে UPnP আছে, সেই বন্ধুর QR বা লিংক ব্যবহার করো।',
+                'Turn on UPnP in the router settings. If you cannot, use the QR code or link of a friend whose router has it.')
           ),
         PortMapStatus.refused => (
             Icons.warning_amber,
-            'রাউটার পোর্ট খুলতে দেয়নি',
-            'রাউটার চালু-বন্ধ করে আবার চেষ্টা করো, অথবা নিজে পোর্ট ফরওয়ার্ড করে নিচে ঠিকানা দাও।'
+            tr('রাউটার পোর্ট খুলতে দেয়নি', 'The router refused to open a port'),
+            tr('রাউটার চালু-বন্ধ করে আবার চেষ্টা করো, অথবা নিজে পোর্ট ফরওয়ার্ড করে নিচে ঠিকানা দাও।',
+                'Restart the router and try again, or forward a port yourself and enter the address below.')
           ),
       };
 
@@ -54,8 +66,8 @@ class _NetworkPageState extends State<NetworkPage> {
     final old = core.manualEndpoint;
     final text = await askText(
       context,
-      title: 'হাতে খোলা পোর্টের ঠিকানা',
-      hint: 'রাউটারের WAN IP:পোর্ট',
+      title: tr('হাতে খোলা পোর্টের ঠিকানা', 'Address of a port you forwarded'),
+      hint: tr('রাউটারের WAN IP:পোর্ট', 'Router WAN IP:port'),
       initial: old == null ? '' : '${old.host}:${old.port}',
     );
     if (text == null) return;
@@ -65,28 +77,29 @@ class _NetworkPageState extends State<NetworkPage> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('এভাবে লেখো: 10.0.0.5:40000')));
+            .showSnackBar(SnackBar(content: Text(tr('এভাবে লেখো: 10.0.0.5:40000', 'Write it like this: 10.0.0.5:40000'))));
       }
     }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('নেটওয়ার্ক পরীক্ষা')),
+        appBar: AppBar(title: Text(tr('নেটওয়ার্ক পরীক্ষা', 'Network check'))),
         body: ListenableBuilder(
           listenable: core,
           builder: (context, _) {
             final s = core.mapper.state;
             final (icon, title, help) = _explain(s.status);
-            String show(Endpoint? e) => e == null ? 'নেই' : '${e.host}:${e.port}';
+            String show(Endpoint? e) => e == null ? tr('নেই', 'None') : '${e.host}:${e.port}';
             return ListView(children: [
               ListTile(leading: Icon(icon), title: Text(title), subtitle: help.isEmpty ? null : Text(help)),
-              ListTile(title: const Text('অন্য হল থেকে ঠিকানা'), subtitle: SelectableText(show(s.external))),
-              ListTile(title: const Text('একই রাউটারে ঠিকানা'), subtitle: SelectableText(show(s.local))),
+              ListTile(title: Text(tr('অন্য হল থেকে ঠিকানা', 'Address from other halls')), subtitle: SelectableText(show(s.external))),
+              ListTile(title: Text(tr('একই রাউটারে ঠিকানা', 'Address on this router')), subtitle: SelectableText(show(s.local))),
               ListTile(
-                title: const Text('হাতে খোলা পোর্ট'),
+                title: Text(tr('হাতে খোলা পোর্ট', 'Port you forwarded')),
                 subtitle: Text(core.manualEndpoint == null
-                    ? 'UPnP না চললে রাউটারে TCP পোর্ট ${core.listenPort} এই ডিভাইসে ফরওয়ার্ড করে এখানে ঠিকানা দাও।'
+                    ? tr('UPnP না চললে রাউটারে TCP পোর্ট ${core.listenPort} এই ডিভাইসে ফরওয়ার্ড করে এখানে ঠিকানা দাও।',
+                        'If UPnP does not work, forward TCP port ${core.listenPort} to this device on the router and enter the address here.')
                     : show(core.manualEndpoint)),
                 trailing: const Icon(Icons.edit),
                 onTap: () => unawaited(_manual()),
@@ -94,8 +107,9 @@ class _NetworkPageState extends State<NetworkPage> {
               if (_batteryFree == false)
                 ListTile(
                   leading: const Icon(Icons.battery_alert),
-                  title: const Text('স্ক্রিন বন্ধ থাকলে মেসেজ দেরিতে আসতে পারে'),
-                  subtitle: const Text('ব্যাটারি সাশ্রয়ের বাইরে রাখতে চাপো'),
+                  title: Text(tr('স্ক্রিন বন্ধ থাকলে মেসেজ দেরিতে আসতে পারে',
+                      'Messages may arrive late while the screen is off')),
+                  subtitle: Text(tr('ব্যাটারি সাশ্রয়ের বাইরে রাখতে চাপো', 'Tap to exempt the app from battery saving')),
                   onTap: () async {
                     await widget.host?.requestIgnoreBattery();
                     await _readBattery();
@@ -106,7 +120,7 @@ class _NetworkPageState extends State<NetworkPage> {
                 child: OutlinedButton.icon(
                   onPressed: core.networkChanged,
                   icon: const Icon(Icons.refresh),
-                  label: const Text('আবার পরীক্ষা'),
+                  label: Text(tr('আবার পরীক্ষা', 'Check again')),
                 ),
               ),
             ]);

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="service_channel">Keep connected</string>
+    <string name="service_running">CampusP2P is running</string>
+    <string name="service_stop">Stop</string>
+</resources>

@@ -13,7 +13,7 @@ abstract final class Limits {
   static const maxFrameBytes = 64 * 1024;
   static const maxPairingFrameBytes = 4 * 1024;
   static const maxTextBytes = 16 * 1024; // UTF-8
-  static const maxNameChars = 40;
+  static const maxNameChars = 64; // code points; a Bangla letter often takes two
   static const maxEndpoints = 4;
   static const maxCertBytes = 1024;
   static const preAuthTotal = 16;

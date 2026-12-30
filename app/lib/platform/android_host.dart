@@ -56,6 +56,9 @@ class AndroidHost {
   /// True when notifications are allowed after the user's decision.
   Future<bool> requestNotifications() => _ask('requestNotifications');
 
+  /// The language of the service notification, 'bn' or 'en'.
+  Future<void> setLanguage(String code) => _channel.invokeMethod<void>('setLanguage', code);
+
   /// Blocks screenshots and the preview in the recent apps list.
   Future<void> setSecureScreen(bool secure) =>
       _channel.invokeMethod<void>('setSecureScreen', secure);

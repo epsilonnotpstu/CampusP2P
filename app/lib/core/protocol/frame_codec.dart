@@ -270,6 +270,16 @@ String _text(Object? value) {
   return text;
 }
 
+/// Whether a peer would accept [name].
+bool isValidName(String name) {
+  try {
+    _name(name);
+    return true;
+  } on ProtocolException {
+    return false;
+  }
+}
+
 String _name(Object? value) {
   final raw = _typed<String>(value);
   final name = raw.trim();

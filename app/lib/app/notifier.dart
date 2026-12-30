@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/api.dart';
 import '../features/chat_page.dart';
 import 'app_core.dart';
+import 'language.dart';
 
 /// Shows "new message from X". The text itself never leaves the app.
 class Notifier {
@@ -20,9 +21,9 @@ class Notifier {
     final n = Notifier._(core);
     try {
       await n._plugin.initialize(
-        settings: const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-          linux: LinuxInitializationSettings(defaultActionName: 'খোলো'),
+        settings: InitializationSettings(
+          android: const AndroidInitializationSettings('@mipmap/ic_launcher'),
+          linux: LinuxInitializationSettings(defaultActionName: tr('খোলো', 'Open')),
         ),
         onDidReceiveNotificationResponse: (r) {
           final friend = core.store.friend(r.payload ?? '');
@@ -45,17 +46,17 @@ class Notifier {
       await _plugin.show(
         id: int.parse(f.fingerprint.substring(0, 7), radix: 16),
         title: _core.store.friend(f.fingerprint)?.name ?? 'CampusP2P',
-        body: 'নতুন মেসেজ',
+        body: tr('নতুন মেসেজ', 'New message'),
         payload: f.fingerprint,
-        notificationDetails: const NotificationDetails(
+        notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
             'messages',
-            'মেসেজ',
+            tr('মেসেজ', 'Messages'),
             importance: Importance.high,
             priority: Priority.high,
             visibility: NotificationVisibility.private,
           ),
-          linux: LinuxNotificationDetails(),
+          linux: const LinuxNotificationDetails(),
         ),
       );
     } catch (_) {}

@@ -74,6 +74,8 @@ void main() {
     expect(await host.requestNotifications(), isTrue);
     reply = null;
     await host.stopService();
+    await host.setLanguage('en');
+    expect(calls.last.arguments, 'en');
     await host.setSecureScreen(true);
     expect(calls.map((c) => c.method), [
       'startService',
@@ -81,6 +83,7 @@ void main() {
       'requestIgnoreBattery',
       'requestNotifications',
       'stopService',
+      'setLanguage',
       'setSecureScreen',
     ]);
     expect(calls.last.arguments, true);

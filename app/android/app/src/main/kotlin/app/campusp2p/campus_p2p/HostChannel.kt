@@ -64,6 +64,15 @@ class HostChannel(
             "isIgnoringBattery" -> result.success(isIgnoringBattery())
             "requestIgnoreBattery" -> result.success(requestIgnoreBattery())
             "requestNotifications" -> requestNotifications(result)
+            "setLanguage" -> {
+                val code = call.arguments as? String
+                if (code == null) {
+                    result.error("bad-arguments", null, null)
+                } else {
+                    CoreService.setLanguage(context, code)
+                    result.success(null)
+                }
+            }
             "setSecureScreen" -> {
                 val secure = call.arguments as? Boolean
                 if (secure == null) {

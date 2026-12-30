@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../app/app_core.dart';
+import '../app/language.dart';
 import '../core/api.dart';
 import '../platform/android_host.dart';
 import 'home_page.dart';
@@ -21,20 +22,23 @@ class AddFriendPage extends StatelessWidget {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
 
   Future<void> _copyLink(BuildContext context) async {
-    if (core.ownEndpoints.isEmpty) return _say(context, 'আগে ওয়াইফাইয়ে যুক্ত হও।');
+    if (core.ownEndpoints.isEmpty) return _say(context, tr('আগে ওয়াইফাইয়ে যুক্ত হও।', 'Connect to Wi-Fi first.'));
     final link = core.pairing.createInvite(ttl: Limits.linkInviteTtl, endpoints: core.ownEndpoints);
     await Clipboard.setData(ClipboardData(text: link));
     if (context.mounted) {
-      _say(context, 'লিংক কপি হয়েছে। ৩০ মিনিট চলবে, একবারই ব্যবহার করা যাবে।');
+      _say(
+        context,
+        tr('লিংক কপি হয়েছে। ৩০ মিনিট চলবে, একবারই ব্যবহার করা যাবে।',
+            'Link copied. It works for 30 minutes and only once.'),
+      );
     }
   }
 
   Future<void> _paste(BuildContext context) async {
     final text = await askText(
       context,
-      title: 'বন্ধুর লিংক',
+      title: tr('বন্ধুর লিংক', "Friend's link"),
       hint: 'campusp2p:1:…',
-      maxLength: 400,
     );
     if (text == null || text.isEmpty || !context.mounted) return;
     await _join(context, text);
@@ -51,13 +55,16 @@ class AddFriendPage extends StatelessWidget {
     unawaited(showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const PopScope(
+      builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
           content: Row(children: [
-            CircularProgressIndicator(),
-            SizedBox(width: 24),
-            Expanded(child: Text('যুক্ত হচ্ছে… বন্ধুকে তার ফোনে অনুমতি দিতে বলো।')),
+            const CircularProgressIndicator(),
+            const SizedBox(width: 24),
+            Expanded(
+              child: Text(tr('যুক্ত হচ্ছে… বন্ধুকে তার ফোনে অনুমতি দিতে বলো।',
+                  'Connecting… Ask your friend to accept on their phone.')),
+            ),
           ]),
         ),
       ),
@@ -69,12 +76,17 @@ class AddFriendPage extends StatelessWidget {
     } on JoinException catch (e) {
       problem = switch (e.reason) {
         JoinFailure.unreachable =>
-          'বন্ধুর ডিভাইসে পৌঁছানো যায়নি। তার অ্যাপ চালু আছে কি না, আর দুজনেই ক্যাম্পাস নেটওয়ার্কে আছ কি না দেখো।',
-        JoinFailure.invalidInvite => 'এটা ঠিক CampusP2P-র কোড নয়, অথবা কপি করার সময় কিছু বাদ পড়েছে।',
+          tr('বন্ধুর ডিভাইসে পৌঁছানো যায়নি। তার অ্যাপ চালু আছে কি না, আর দুজনেই ক্যাম্পাস নেটওয়ার্কে আছ কি না দেখো।',
+              "Your friend's device could not be reached. Check that their app is running and that you are both on the campus network."),
+        JoinFailure.invalidInvite =>
+          tr('এটা ঠিক CampusP2P-র কোড নয়, অথবা কপি করার সময় কিছু বাদ পড়েছে।',
+              'This is not a valid CampusP2P code, or part of it was lost when copying.'),
         JoinFailure.refused =>
-          'কোডটা আর চলবে না: সময় শেষ, অথবা আগেই কেউ ব্যবহার করেছে। বন্ধু নিজে কাউকে যোগ না করে থাকলে সাবধান, অন্য কেউ লিংকটা পেয়ে থাকতে পারে।',
-        JoinFailure.declined => 'বন্ধু অনুরোধটা নেয়নি।',
-        JoinFailure.failed => 'যুক্ত হওয়া শেষ করা যায়নি। নতুন কোড নিয়ে আবার চেষ্টা করো।',
+          tr('কোডটা আর চলবে না: সময় শেষ, অথবা আগেই কেউ ব্যবহার করেছে। বন্ধু নিজে কাউকে যোগ না করে থাকলে সাবধান, অন্য কেউ লিংকটা পেয়ে থাকতে পারে।',
+              'This code no longer works: it expired or was already used. If your friend did not add anyone, be careful, because someone else may have the link.'),
+        JoinFailure.declined => tr('বন্ধু অনুরোধটা নেয়নি।', 'Your friend declined the request.'),
+        JoinFailure.failed => tr('যুক্ত হওয়া শেষ করা যায়নি। নতুন কোড নিয়ে আবার চেষ্টা করো।',
+            'Pairing could not be completed. Get a new code and try again.'),
       };
     }
     if (!context.mounted) return;
@@ -83,9 +95,11 @@ class AddFriendPage extends StatelessWidget {
       return showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('যোগ হয়নি'),
+          title: Text(tr('যোগ হয়নি', 'Not added')),
           content: Text(problem ?? ''),
-          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('ঠিক আছে'))],
+          actions: [
+            FilledButton(onPressed: () => Navigator.pop(context), child: Text(tr('ঠিক আছে', 'OK'))),
+          ],
         ),
       );
     }
@@ -97,23 +111,26 @@ class AddFriendPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('বন্ধু যোগ')),
+        appBar: AppBar(title: Text(tr('বন্ধু যোগ', 'Add friend'))),
         body: ListenableBuilder(
           listenable: core,
           builder: (context, _) => ListView(children: [
             if (!core.reachableFromOutside)
-              const ListTile(
-                leading: Icon(Icons.info_outline),
-                title: Text('তোমার রাউটারে পোর্ট খোলা নেই'),
-                subtitle: Text('অন্য হলের বন্ধু তোমার কোড দিয়ে যুক্ত হতে পারবে না। '
-                    'বন্ধুকে তার কোড দেখাতে বলো, তুমি স্ক্যান করো বা তার লিংক বসাও।'),
+              ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: Text(tr('তোমার রাউটারে পোর্ট খোলা নেই', 'No open port on your router')),
+                subtitle: Text(tr(
+                    'অন্য হলের বন্ধু তোমার কোড দিয়ে যুক্ত হতে পারবে না। '
+                        'বন্ধুকে তার কোড দেখাতে বলো, তুমি স্ক্যান করো বা তার লিংক বসাও।',
+                    'A friend in another hall cannot use your code. '
+                        'Ask them to show theirs, then scan it or paste their link.')),
               ),
             ListTile(
               leading: const Icon(Icons.qr_code_2),
-              title: const Text('আমার QR দেখাও'),
-              subtitle: const Text('সামনাসামনি থাকলে সবচেয়ে নিরাপদ'),
+              title: Text(tr('আমার QR দেখাও', 'Show my QR')),
+              subtitle: Text(tr('সামনাসামনি থাকলে সবচেয়ে নিরাপদ', 'Safest when you are together')),
               onTap: core.ownEndpoints.isEmpty
-                  ? () => _say(context, 'আগে ওয়াইফাইয়ে যুক্ত হও।')
+                  ? () => _say(context, tr('আগে ওয়াইফাইয়ে যুক্ত হও।', 'Connect to Wi-Fi first.'))
                   : () => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
                         builder: (_) => _QrPage(core: core, host: host),
                       ))),
@@ -121,19 +138,19 @@ class AddFriendPage extends StatelessWidget {
             if (Platform.isAndroid)
               ListTile(
                 leading: const Icon(Icons.qr_code_scanner),
-                title: const Text('বন্ধুর QR স্ক্যান করো'),
+                title: Text(tr('বন্ধুর QR স্ক্যান করো', "Scan a friend's QR")),
                 onTap: () => unawaited(_scan(context)),
               ),
             const Divider(),
             ListTile(
               leading: const Icon(Icons.link),
-              title: const Text('আমার লিংক কপি করো'),
-              subtitle: const Text('দূরের বন্ধুকে SMS বা অন্য অ্যাপে পাঠাও'),
+              title: Text(tr('আমার লিংক কপি করো', 'Copy my link')),
+              subtitle: Text(tr('দূরের বন্ধুকে SMS বা অন্য অ্যাপে পাঠাও', 'Send it by SMS or another app to a friend who is away')),
               onTap: () => unawaited(_copyLink(context)),
             ),
             ListTile(
               leading: const Icon(Icons.content_paste),
-              title: const Text('বন্ধুর লিংক বসাও'),
+              title: Text(tr('বন্ধুর লিংক বসাও', "Paste a friend's link")),
               onTap: () => unawaited(_paste(context)),
             ),
           ]),
@@ -195,8 +212,9 @@ class _QrPageState extends State<_QrPage> {
   @override
   Widget build(BuildContext context) {
     final s = _left.inSeconds.clamp(0, 3600);
+    final time = '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
     return Scaffold(
-      appBar: AppBar(title: const Text('আমার QR')),
+      appBar: AppBar(title: Text(tr('আমার QR', 'My QR'))),
       body: Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(
@@ -205,8 +223,8 @@ class _QrPageState extends State<_QrPage> {
             child: QrImageView(data: _code, size: 280),
           ),
           const SizedBox(height: 16),
-          const Text('বন্ধুকে CampusP2P দিয়ে স্ক্যান করতে বলো।'),
-          Text('নতুন কোড আসবে ${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')} পরে'),
+          Text(tr('বন্ধুকে CampusP2P দিয়ে স্ক্যান করতে বলো।', 'Ask your friend to scan this with CampusP2P.')),
+          Text(tr('নতুন কোড আসবে $time পরে', 'New code in $time')),
         ]),
       ),
     );
@@ -224,7 +242,7 @@ class _ScanPageState extends State<_ScanPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('QR স্ক্যান')),
+        appBar: AppBar(title: Text(tr('QR স্ক্যান', 'Scan QR'))),
         body: MobileScanner(
           onDetect: (capture) {
             final text = capture.barcodes
@@ -235,8 +253,9 @@ class _ScanPageState extends State<_ScanPage> {
             _done = true;
             Navigator.pop(context, text);
           },
-          errorBuilder: (_, _) => const Center(
-            child: Text('ক্যামেরা চালু করা যায়নি। ফোনের সেটিংসে ক্যামেরার অনুমতি দাও।'),
+          errorBuilder: (_, _) => Center(
+            child: Text(tr('ক্যামেরা চালু করা যায়নি। ফোনের সেটিংসে ক্যামেরার অনুমতি দাও।',
+                'The camera could not start. Allow camera access in the phone settings.')),
           ),
         ),
       );

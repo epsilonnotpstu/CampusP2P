@@ -9,9 +9,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
+import java.util.Locale
 
 /** Keeps the process, and with it the Dart isolate, alive without an activity. */
 class CoreService : Service() {
@@ -70,11 +72,17 @@ class CoreService : Service() {
     }
 
     private fun buildNotification(): Notification {
+        // The app's own language setting, which can differ from the phone's.
+        val texts = createConfigurationContext(
+            Configuration(resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(prefs(this@CoreService).getString(KEY_LANGUAGE, null) ?: "bn"))
+            },
+        )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    getString(R.string.service_channel),
+                    texts.getString(R.string.service_channel),
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply { setShowBadge(false) },
             )
@@ -104,13 +112,13 @@ class CoreService : Service() {
         )
         return builder
             .setSmallIcon(R.drawable.ic_service)
-            .setContentTitle(getString(R.string.service_running))
+            .setContentTitle(texts.getString(R.string.service_running))
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(this, R.drawable.ic_service),
-                    getString(R.string.service_stop),
+                    texts.getString(R.string.service_stop),
                     stop,
                 ).build(),
             )
@@ -122,12 +130,22 @@ class CoreService : Service() {
         private const val CHANNEL_ID = "service"
         private const val NOTIFICATION_ID = 0x4350
         private const val KEY_ENABLED = "service_enabled"
+        private const val KEY_LANGUAGE = "language"
 
         /** Main thread only. */
         private var running: CoreService? = null
 
         private fun prefs(context: Context): SharedPreferences =
             context.getSharedPreferences("host", Context.MODE_PRIVATE)
+
+        fun setLanguage(context: Context, code: String) {
+            if (prefs(context).getString(KEY_LANGUAGE, null) == code) return
+            prefs(context).edit().putString(KEY_LANGUAGE, code).apply()
+            running?.let {
+                it.getSystemService(NotificationManager::class.java)
+                    .notify(NOTIFICATION_ID, it.buildNotification())
+            }
+        }
 
         fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 

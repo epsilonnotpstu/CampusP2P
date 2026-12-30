@@ -175,6 +175,59 @@ void main() {
     }
   }, timeout: const Timeout(Duration(seconds: 90)));
 
+  test('messages in any language arrive unchanged and survive a restart', () async {
+    const texts = [
+      'আজ রাতে খেলা আছে? ক্ষণিক, স্বাস্থ্য, র‌্যাব, অপরাহ্ণ, ৳১২৩', // conjuncts, a ZWNJ
+      'য় \u09df | ড় \u09dc | কো ক\u09cb', // the same letters in two encodings
+      'Meet at 8 pm, okay? Café naïve',
+      'kemon achis? ভালো তো? all good 👍🏽', // mixed
+      'السلام عليكم، كيف حالك؟',
+      'کیا حال ہے؟ میں ٹھیک ہوں۔',
+      'שלום לך',
+      'क्या हाल है? मैं ठीक हूँ।',
+      'வணக்கம், எப்படி இருக்கிறாய்?',
+      'မင်္ဂလာပါ',
+      '𑄌𑄋𑄴𑄟𑄳𑄦 𑄇𑄮𑄌𑄴', // Chakma, outside the first 65536 characters
+      'ꯃꯩꯇꯩꯂꯣꯟ',
+      'ᱥᱟᱱᱛᱟᱲᱤ',
+      '你好，今天有空吗？𠮷',
+      'こんにちは、元気？',
+      '안녕하세요 잘 지내?',
+      'สวัสดีครับ',
+      'Привет, как дела?',
+      'Γειά σου, τι κάνεις;',
+      'ሰላም፣ እንዴት ነህ?',
+      '👨‍👩‍👧‍👦 🇧🇩 ❤️ 🧑🏿‍💻',
+      'e\u0301 é 1\ufe0f\u20e3',
+      'line one\nদ্বিতীয় লাইন\n\tthird "quoted" \\ {"t":"x"}',
+    ];
+    a.core.ownName = 'মোহাম্মদ আব্দুল্লাহ আল মামুন চৌধুরী';
+    b.core.ownName = 'محمد 李雷 Zoë 😀';
+    await pair();
+    expect(a.core.store.friend(b.core.self)!.name, b.core.ownName);
+    expect(b.core.store.friend(a.core.self)!.name, a.core.ownName);
+    a.core.connections.setVerified(b.core.self, true);
+    b.core.connections.setVerified(a.core.self, true);
+    for (final text in texts) {
+      a.core.connections.sendMessage(b.core.self, text);
+      b.core.connections.sendMessage(a.core.self, text);
+    }
+    await until(
+      () => b.texts(a).length >= texts.length && a.texts(b).length >= texts.length,
+      'all messages arrived',
+    );
+    await b.core.shutdown();
+    await b.boot();
+    expect(a.texts(b), texts);
+    expect(b.texts(a), texts);
+
+    // The longest Bangla text, three bytes a letter.
+    final longest = 'ক' * (Limits.maxTextBytes ~/ 3);
+    a.core.connections.sendMessage(b.core.self, longest);
+    await until(() => b.texts(a).length > texts.length, 'the longest message arrived');
+    expect(b.texts(a).last, longest);
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
   test('a declined joiner is saved on neither side', () async {
     a.core.pairing.requests.first.then((r) => r.decline()).ignore();
     final invite = a.core.pairing

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app_core.dart';
+import '../app/language.dart';
 import '../core/api.dart';
 import '../core/identity/safety_number.dart';
 
@@ -17,14 +18,21 @@ class VerifyPage extends StatelessWidget {
     final groups = safetyNumber(core.self, fingerprint).split(' ');
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('নিরাপত্তা নম্বর')),
+      appBar: AppBar(title: Text(tr('নিরাপত্তা নম্বর', 'Safety number'))),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          Text('${friend.name}-এর ফোনেও এই একই নম্বর থাকার কথা।', style: text.titleMedium),
+          Text(
+            tr('${friend.name}-এর ফোনেও এই একই নম্বর থাকার কথা।',
+                "${friend.name}'s device should show this same number."),
+            style: text.titleMedium,
+          ),
           const SizedBox(height: 8),
-          const Text('সামনাসামনি দুই ফোন পাশাপাশি ধরো, অথবা সাধারণ ফোন কলে চেনা গলায় পুরো নম্বরটা পড়ে মেলাও। '
-              'যে চ্যাটে লিংক পাঠিয়েছ, সেখানে নম্বর পাঠিয়ে মেলাবে না।'),
+          Text(tr(
+              'সামনাসামনি দুই ফোন পাশাপাশি ধরো, অথবা সাধারণ ফোন কলে চেনা গলায় পুরো নম্বরটা পড়ে মেলাও। '
+                  'যে চ্যাটে লিংক পাঠিয়েছ, সেখানে নম্বর পাঠিয়ে মেলাবে না।',
+              'Hold both screens side by side, or read the whole number aloud in a normal phone call where you know the voice. '
+                  'Do not compare it in the chat where you sent the link.')),
           const SizedBox(height: 24),
           for (var row = 0; row < 4; row++)
             Padding(
@@ -44,7 +52,7 @@ class VerifyPage extends StatelessWidget {
                 core.connections.setVerified(fingerprint, false);
                 Navigator.pop(context);
               },
-              child: const Text('যাচাই বাতিল করো'),
+              child: Text(tr('যাচাই বাতিল করো', 'Undo verification')),
             )
           else ...[
             FilledButton.icon(
@@ -53,13 +61,13 @@ class VerifyPage extends StatelessWidget {
                 core.connections.setVerified(fingerprint, true);
                 Navigator.pop(context);
               },
-              label: const Text('সব সংখ্যা হুবহু মিলেছে'),
+              label: Text(tr('সব সংখ্যা হুবহু মিলেছে', 'All digits match')),
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               icon: const Icon(Icons.gpp_bad),
               onPressed: () => _mismatch(context, friend),
-              label: const Text('মেলেনি'),
+              label: Text(tr('মেলেনি', 'They do not match')),
             ),
           ],
         ],
@@ -71,12 +79,15 @@ class VerifyPage extends StatelessWidget {
     final delete = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('সাবধান'),
-        content: const Text('নম্বর না মিললে মাঝখানে অন্য কেউ বন্ধু সেজে থাকতে পারে। '
-            'এই কন্ট্যাক্ট মুছে দিয়ে সামনাসামনি QR স্ক্যান করে আবার যোগ করো।'),
+        title: Text(tr('সাবধান', 'Careful')),
+        content: Text(tr(
+            'নম্বর না মিললে মাঝখানে অন্য কেউ বন্ধু সেজে থাকতে পারে। '
+                'এই কন্ট্যাক্ট মুছে দিয়ে সামনাসামনি QR স্ক্যান করে আবার যোগ করো।',
+            'If the numbers differ, someone else may be posing as your friend. '
+                'Delete this contact, then add them again in person by scanning the QR code.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('আবার মিলিয়ে দেখি')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('মুছে দাও')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('আবার মিলিয়ে দেখি', 'Compare again'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('মুছে দাও', 'Delete'))),
         ],
       ),
     );

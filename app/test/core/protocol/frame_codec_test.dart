@@ -346,11 +346,11 @@ void main() {
     }
 
     test('name length', () {
-      checkName('a' * 40, true);
-      checkName('  ${'a' * 40}  ', true);
-      checkName('a' * 41, false);
-      checkName('😀' * 40, true);
-      checkName('😀' * 41, false);
+      checkName('a' * Limits.maxNameChars, true);
+      checkName('  ${'a' * Limits.maxNameChars}  ', true);
+      checkName('a' * (Limits.maxNameChars + 1), false);
+      checkName('😀' * Limits.maxNameChars, true);
+      checkName('😀' * (Limits.maxNameChars + 1), false);
       checkName('', false);
       checkName('   ', false);
     });
