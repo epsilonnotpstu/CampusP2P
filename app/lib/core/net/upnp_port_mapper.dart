@@ -162,9 +162,9 @@ class UpnpPortMapper implements PortMapper {
         for (final service in await client.describe(location)) {
           try {
             return (service, await client.externalAddress(service));
-          } on UpnpRefused catch (e) {
+          } on UpnpException catch (e) {
             // Routers may list an unused connection before the active one.
-            refusal = e;
+            if (e is UpnpRefused) refusal = e;
           }
         }
       } on UpnpException {

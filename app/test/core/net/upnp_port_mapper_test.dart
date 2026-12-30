@@ -101,6 +101,10 @@ class FakeIgd {
       r.response.write(description ?? validDescription);
       return r.response.close();
     }
+    if (r.uri.path == '/dead') {
+      r.response.statusCode = 404;
+      return r.response.close();
+    }
     final doc = XmlDocument.parse(await utf8.decodeStream(r));
     final header = r.headers.value('soapaction')!.replaceAll('"', '').split('#');
     final action = header.last;
@@ -193,7 +197,8 @@ void main() {
     );
     log = [];
     mapper.states.listen(log.add);
-    addTearDown(mapper.stop);
+    // Bounded, so that a broken deadline fails a test instead of hanging the run.
+    addTearDown(() => mapper.stop().timeout(const Duration(seconds: 3)));
     return mapper;
   }
 
@@ -254,6 +259,16 @@ void main() {
         expect(mapper.state.status, PortMapStatus.mapped);
       });
     }
+
+    test('a dead WAN service does not hide a working one', () async {
+      igd.description = igd.validDescription.replaceFirst(
+          '<serviceList>',
+          '<serviceList><service><serviceType>$wanIp1</serviceType>'
+              '<controlURL>/dead</controlURL></service>');
+      final mapper = build();
+      await mapper.start(appPort);
+      expect(mapper.state.status, PortMapStatus.mapped);
+    });
 
     test('error 714 also means free', () async {
       igd.fault = (action, args) => action == 'GetSpecificPortMappingEntry' &&
@@ -468,14 +483,16 @@ void main() {
       });
       igd.location = 'http://127.0.0.1:${server.port}/desc.xml';
       final mapper = build(exchange: const Duration(milliseconds: 100));
-      await mapper.start(appPort);
+      await mapper.start(appPort).timeout(const Duration(seconds: 3));
       expect(mapper.state.status, PortMapStatus.noUpnp);
       await closed.future.timeout(const Duration(seconds: 2));
     });
 
     for (final prolog in [
       '<!DOCTYPE root>',
-      '<!doctype root [<!entity a "b">]>',
+      '<!DOCTYPE root [<!ENTITY a "b">]>',
+      // In comments, so that the XML parser itself has no objection.
+      '<!-- <!doctype root> -->',
       '<!-- <!EnTiTy a "b"> -->',
     ]) {
       test('a description containing $prolog is refused', () async {
